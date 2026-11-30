@@ -21,18 +21,28 @@ import {
 import { openDashboardView } from "views/controllers/DashboardViewLauncher";
 import {
 	getDashboardDailyAverageWords,
+	getDashboardRecentActivities,
+} from "views/data/DashboardActivityData";
+import {
 	getDashboardFileTypes,
 	getDashboardLastModifiedFiles,
-	getDashboardRecentActivities,
 	getDashboardTopFolders,
 	getDashboardTopNotes,
-} from "views/DashboardViewData";
+} from "views/data/DashboardVaultData";
+import {
+	formatDailyWordsAxisValue,
+	formatEstimatedTime,
+	formatRelativeTime,
+	formatStorageSize,
+	formatSummaryRatio,
+	formatTrendPercentage,
+	getDailyWordsAxisMaximum,
+	getEstimatedTimeSeconds,
+	getPaletteColor,
+	parseDailyWordsDate,
+} from "views/formatters/DashboardFormatters";
 
 export { DASHBOARD_ICON_ID, DASHBOARD_VIEW_TYPE, openDashboardView };
-
-function getPaletteColor(colors: readonly string[], index: number): string {
-	return colors[index] ?? colors[colors.length - 1] ?? "var(--color-purple)";
-}
 
 export class DashboardView extends ItemView {
 	private cards: DashboardCardElements = {};
@@ -275,7 +285,7 @@ export class DashboardView extends ItemView {
 			});
 			item.setAttribute(
 				"aria-label",
-				`${activity.name}: note ${activity.type}, ${this.formatRelativeTime(activity.timestamp)}`
+				`${activity.name}: note ${activity.type}, ${formatRelativeTime(activity.timestamp)}`
 			);
 			item.setAttribute("title", activity.path);
 			const icon = item.createSpan({
@@ -291,7 +301,7 @@ export class DashboardView extends ItemView {
 			});
 			content.createDiv({
 				cls: "dynamic-recent-activity-time",
-				text: this.formatRelativeTime(activity.timestamp),
+				text: formatRelativeTime(activity.timestamp),
 			});
 		}
 
@@ -312,26 +322,6 @@ export class DashboardView extends ItemView {
 			cls: "dynamic-recent-activity-button-icon",
 		});
 		setIcon(buttonIcon, "arrow-right");
-	}
-
-	private formatRelativeTime(timestamp: number): string {
-		const elapsedMinutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
-
-		if (elapsedMinutes < 1) {
-			return "just now";
-		}
-
-		if (elapsedMinutes < 60) {
-			return `${elapsedMinutes}m ago`;
-		}
-
-		const elapsedHours = Math.floor(elapsedMinutes / 60);
-		if (elapsedHours < 24) {
-			return `${elapsedHours}h ago`;
-		}
-
-		const elapsedDays = Math.floor(elapsedHours / 24);
-		return `${elapsedDays}d ago`;
 	}
 
 	private renderFileTypes(): void {
@@ -649,7 +639,7 @@ export class DashboardView extends ItemView {
 		});
 		row.createSpan({
 			cls: "dynamic-vault-insights-file-time",
-			text: this.formatRelativeTime(file.timestamp),
+			text: formatRelativeTime(file.timestamp),
 		});
 	}
 
@@ -780,7 +770,7 @@ export class DashboardView extends ItemView {
 			{
 				iconName: "text",
 				modifier: "words",
-				text: `${this.formatSummaryRatio(wordsPerSentence)} words / sentence`,
+				text: `${formatSummaryRatio(wordsPerSentence)} words / sentence`,
 			}
 		);
 	}
@@ -838,7 +828,7 @@ export class DashboardView extends ItemView {
 			{
 				iconName: "file-text",
 				modifier: "folders",
-				text: `${this.formatSummaryRatio(notesPerFolder)} notes / folder`,
+				text: `${formatSummaryRatio(notesPerFolder)} notes / folder`,
 			}
 		);
 	}
@@ -867,7 +857,7 @@ export class DashboardView extends ItemView {
 			{
 				iconName: "folder",
 				modifier: "files",
-				text: `${this.formatSummaryRatio(filesPerFolder)} files / folder`,
+				text: `${formatSummaryRatio(filesPerFolder)} files / folder`,
 			}
 		);
 	}
@@ -885,13 +875,13 @@ export class DashboardView extends ItemView {
 		this.renderSummaryMetric(
 			card,
 			"Vault size",
-			this.formatStorageSize(volume.totalVaultSize, 2),
+			formatStorageSize(volume.totalVaultSize, 2),
 			"database",
 			"vault-size",
 			{
 				iconName: "file",
 				modifier: "vault-size",
-				text: `${this.formatStorageSize(averageSizePerFile, 1)} / file`,
+				text: `${formatStorageSize(averageSizePerFile, 1)} / file`,
 			}
 		);
 	}
@@ -1005,7 +995,7 @@ export class DashboardView extends ItemView {
 				});
 				footerElement.createSpan({
 					cls: "dynamic-summary-metric-footer-trend",
-					text: this.formatTrendPercentage(footer.changePercentage),
+					text: formatTrendPercentage(footer.changePercentage),
 				});
 			}
 		}
@@ -1015,30 +1005,6 @@ export class DashboardView extends ItemView {
 		);
 	}
 
-	private formatSummaryRatio(value: number): string {
-		return value.toFixed(1).replace(/\.0$/, "");
-	}
-
-	private formatTrendPercentage(value: number): string {
-		if (value > 100) {
-			return "+100%";
-		}
-
-		const direction = value > 0 ? "↑" : value < 0 ? "↓" : "→";
-		return `${direction} ${Math.abs(value).toFixed(1)}%`;
-	}
-
-	private formatStorageSize(bytes: number, maximumFractionDigits: number): string {
-		const normalizedBytes = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
-		const units = ["B", "KB", "MB", "GB", "TB"] as const;
-		const unitIndex = normalizedBytes > 0
-			? Math.min(Math.floor(Math.log(normalizedBytes) / Math.log(1024)), units.length - 1)
-			: 0;
-		const value = normalizedBytes / 1024 ** unitIndex;
-
-		return `${value.toLocaleString("en-US", { maximumFractionDigits })} ${units[unitIndex]}`;
-	}
-
 	private renderEstimatedTime(): void {
 		const card = this.cards.estimated;
 		if (!card) {
@@ -1046,12 +1012,12 @@ export class DashboardView extends ItemView {
 		}
 
 		const estimates = this.stateManager.getVaultMetricsState().estimates;
-		const readingTime = this.formatEstimatedTime(estimates.estimatedReadingTime);
-		const speakingTime = this.formatEstimatedTime(estimates.estimatedSpeakingTime);
-		const readingSeconds = this.getEstimatedTimeSeconds(
+		const readingTime = formatEstimatedTime(estimates.estimatedReadingTime);
+		const speakingTime = formatEstimatedTime(estimates.estimatedSpeakingTime);
+		const readingSeconds = getEstimatedTimeSeconds(
 			estimates.estimatedReadingTime
 		);
-		const speakingSeconds = this.getEstimatedTimeSeconds(
+		const speakingSeconds = getEstimatedTimeSeconds(
 			estimates.estimatedSpeakingTime
 		);
 		const maximumSeconds = Math.max(readingSeconds, speakingSeconds);
@@ -1165,40 +1131,6 @@ export class DashboardView extends ItemView {
 		);
 	}
 
-	private getEstimatedTimeSeconds(
-		value: {
-			hours: number;
-			minutes: number;
-			seconds: number;
-			totalSeconds?: number;
-		} | string
-	): number {
-		if (typeof value === "string") {
-			return 0;
-		}
-
-		const calculatedSeconds = value.totalSeconds
-			?? (value.hours * 3600) + (value.minutes * 60) + value.seconds;
-
-		return Number.isFinite(calculatedSeconds)
-			? Math.max(0, calculatedSeconds)
-			: 0;
-	}
-
-	private formatEstimatedTime(
-		value: { hours: number; minutes: number; seconds: number } | string
-	): string {
-		if (typeof value === "string") {
-			return "00h 00m 00s";
-		}
-
-		const formatUnit = (unit: number): string => {
-			const normalizedUnit = Math.max(0, Math.floor(unit));
-			return `${normalizedUnit < 10 ? "0" : ""}${normalizedUnit}`;
-		};
-		return `${formatUnit(value.hours)}h ${formatUnit(value.minutes)}m ${formatUnit(value.seconds)}s`;
-	}
-
 	private renderDailyAverageWords(): void {
 		const card = this.cards["daily-average"];
 		if (!card) {
@@ -1214,14 +1146,14 @@ export class DashboardView extends ItemView {
 			Math.min(30, Math.floor((availablePlotWidth + 2) / 8))
 		);
 		const points = metric.points.slice(-visibleDays);
-		const axisMaximum = this.getDailyWordsAxisMaximum(
+		const axisMaximum = getDailyWordsAxisMaximum(
 			points.map((point) => point.words),
 			metric.currentAverage
 		);
 		const changeDirection = metric.changePercentage > 0
 			? "positive"
 			: metric.changePercentage < 0 ? "negative" : "neutral";
-		const formattedChangePercentage = this.formatTrendPercentage(
+		const formattedChangePercentage = formatTrendPercentage(
 			metric.changePercentage
 		);
 
@@ -1273,7 +1205,7 @@ export class DashboardView extends ItemView {
 			cls: "dynamic-daily-average-y-axis",
 		});
 		for (const value of [axisMaximum, axisMaximum / 2, 0]) {
-			yAxis.createSpan({ text: this.formatDailyWordsAxisValue(value) });
+			yAxis.createSpan({ text: formatDailyWordsAxisValue(value) });
 		}
 
 		const plot = graph.createDiv({
@@ -1295,7 +1227,7 @@ export class DashboardView extends ItemView {
 			const dailyChangePercentage = previousWords > 0
 				? ((point.words - previousWords) / previousWords) * 100
 				: point.words > 0 ? 100 : 0;
-			const dailyDescription = `${point.dateKey}: ${point.words} words, ${this.formatTrendPercentage(dailyChangePercentage)} vs previous day`;
+			const dailyDescription = `${point.dateKey}: ${point.words} words, ${formatTrendPercentage(dailyChangePercentage)} vs previous day`;
 			const bar = plot.createDiv({
 				cls: [
 					"dynamic-daily-average-bar",
@@ -1330,36 +1262,10 @@ export class DashboardView extends ItemView {
 			if (labelIndexes.has(index)) {
 				slot.createSpan({
 					cls: "dynamic-daily-average-date-label",
-					text: dateFormatter.format(this.parseDailyWordsDate(point.dateKey)),
+					text: dateFormatter.format(parseDailyWordsDate(point.dateKey)),
 				});
 			}
 		}
-	}
-
-	private getDailyWordsAxisMaximum(values: number[], average: number): number {
-		const maximum = Math.max(0, average, ...values);
-		if (maximum === 0) {
-			return 0;
-		}
-
-		const magnitude = 10 ** Math.floor(Math.log10(maximum));
-		const normalized = maximum / magnitude;
-		const multiplier = normalized <= 1
-			? 1
-			: normalized <= 2 ? 2 : normalized <= 4 ? 4 : normalized <= 8 ? 8 : 10;
-		return multiplier * magnitude;
-	}
-
-	private formatDailyWordsAxisValue(value: number): string {
-		return value.toLocaleString("en-US", {
-			notation: "compact",
-			maximumFractionDigits: 1,
-		});
-	}
-
-	private parseDailyWordsDate(dateKey: string): Date {
-		const [year, month, day] = dateKey.split("-").map(Number);
-		return new Date(year ?? 0, (month ?? 1) - 1, day ?? 1);
 	}
 
 	private renderWritingStreak(): void {
