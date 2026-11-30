@@ -8,10 +8,18 @@ import { Logger } from "utils/Logger";
 import { toLocalDateKey } from "utils/DateUtils";
 
 export class StatProcessor {
+	private mutationQueue: Promise<void> = Promise.resolve();
+	private vaultInitialized = false;
 
 	constructor(private calculator: StatsCalculator,
 				private vaultService: VaultService,
-				private stateManager: StateManager) {} 
+				private stateManager: StateManager) {}
+
+	private enqueueMutation<T>(operation: () => Promise<T>): Promise<T> {
+		const next = this.mutationQueue.catch(() => undefined).then(operation);
+		this.mutationQueue = next.then(() => undefined, () => undefined);
+		return next;
+	}
 
 	updatePreviewMetrics(path: string, data: string): void {
 		
@@ -100,20 +108,29 @@ export class StatProcessor {
 	}
 
 	async updateSnapshotLoad(file: TFile): Promise<void> {
-		
-		const currentVolume = this.stateManager.getVaultMetricsState().volume;
+		await this.enqueueMutation(() => this.applyMarkdownModification(file));
+	}
+
+	private async applyMarkdownModification(file: TFile): Promise<void> {
+		if (!this.vaultInitialized) {
+			return;
+		}
+
 		const previousFileMetrics = this.stateManager.getFileStatsPerPath(file.path);
 		const updatedFileMetrics = await this.calculator.getFileMetrics(file);
-		
-		const previousWords = previousFileMetrics?.words ?? 0;
-		const previousCharacters = previousFileMetrics?.characters ?? 0;
-		const previousSentences = previousFileMetrics?.sentences ?? 0;
-		const previousSize = previousFileMetrics?.fileSize ?? 0;
-		const previousOrphanCount = previousFileMetrics?.isOrphanFile ? 1 : 0;
+		this.stateManager.setFileCache(file.path, updatedFileMetrics);
+
+		if (previousFileMetrics === undefined) {
+			await this.volumesLoad("all");
+			return;
+		}
+
+		const currentVolume = this.stateManager.getVaultMetricsState().volume;
+		const previousOrphanCount = previousFileMetrics.isOrphanFile ? 1 : 0;
 		const updatedOrphanCount = updatedFileMetrics.isOrphanFile ? 1 : 0;
 
 		const totalWords = Math.max(0,
-			currentVolume.snapshot.totalWords + updatedFileMetrics.words - previousWords
+			currentVolume.snapshot.totalWords + updatedFileMetrics.words - previousFileMetrics.words
 		);
 
 		this.stateManager.emitNewState({
@@ -122,26 +139,24 @@ export class StatProcessor {
 				snapshot: {
 					totalCharacters: Math.max(0, currentVolume.snapshot.totalCharacters
 							+ updatedFileMetrics.characters
-							- previousCharacters ),
+							- previousFileMetrics.characters),
 					totalWords,
 					totalSentences: Math.max(0, currentVolume.snapshot.totalSentences
 							+ updatedFileMetrics.sentences
-							- previousSentences ),
+							- previousFileMetrics.sentences),
 				},
 
 				totalOrphansFiles: Math.max(0, currentVolume.totalOrphansFiles
 						+ updatedOrphanCount
-						- previousOrphanCount ),
+						- previousOrphanCount),
 				totalVaultSize: Math.max(0, currentVolume.totalVaultSize
 						+ updatedFileMetrics.fileSize
-						- previousSize ),
+						- previousFileMetrics.fileSize),
 				averageWordsPerFile: currentVolume.totalMarkdownFiles > 0
 						? totalWords / currentVolume.totalMarkdownFiles
 						: 0,
 			}
 		});
-
-		this.stateManager.setFileCache(file.path, updatedFileMetrics);
 	}
 
 	async volumesLoad(range: TimeRange) {
@@ -184,59 +199,78 @@ export class StatProcessor {
 		});
 	}
 
-	async processNewMarkdownFile(file: TFile) {
-		const currentVolume = this.stateManager.getVaultMetricsState().volume;
-		const fileMetrics = await this.calculator.getFileMetrics(file);
-		
-		const totalWords = currentVolume.snapshot.totalWords + fileMetrics.words;
-		const totalMarkdownFiles = currentVolume.totalMarkdownFiles + 1;
-
-		this.stateManager.emitNewState({
-			volume: {
-				...currentVolume,
-				snapshot: { 
-					totalCharacters: currentVolume.snapshot.totalCharacters + fileMetrics.characters,
-					totalWords,
-					totalSentences: currentVolume.snapshot.totalSentences + fileMetrics.sentences
-				},
-
-				totalMarkdownFiles,
-				totalFiles: currentVolume.totalFiles + 1,
-				totalOrphansFiles: currentVolume.totalOrphansFiles + (fileMetrics.isOrphanFile ? 1 : 0),
-				totalVaultSize: currentVolume.totalVaultSize + fileMetrics.fileSize,
-				averageWordsPerFile: totalWords / totalMarkdownFiles,
+	async processNewMarkdownFile(file: TFile): Promise<void> {
+		await this.enqueueMutation(async () => {
+			if (!this.vaultInitialized) {
+				return;
 			}
-		});
 
-		this.stateManager.setFileCache(file.path, fileMetrics);
+			if (this.stateManager.getFileStatsPerPath(file.path) !== undefined) {
+				await this.applyMarkdownModification(file);
+				return;
+			}
+
+			const currentVolume = this.stateManager.getVaultMetricsState().volume;
+			const fileMetrics = await this.calculator.getFileMetrics(file);
+			this.stateManager.setFileCache(file.path, fileMetrics);
+
+			const totalWords = currentVolume.snapshot.totalWords + fileMetrics.words;
+			const totalMarkdownFiles = currentVolume.totalMarkdownFiles + 1;
+
+			this.stateManager.emitNewState({
+				volume: {
+					...currentVolume,
+					snapshot: {
+						totalCharacters: currentVolume.snapshot.totalCharacters + fileMetrics.characters,
+						totalWords,
+						totalSentences: currentVolume.snapshot.totalSentences + fileMetrics.sentences
+					},
+
+					totalMarkdownFiles,
+					totalFiles: currentVolume.totalFiles + 1,
+					totalOrphansFiles: currentVolume.totalOrphansFiles + (fileMetrics.isOrphanFile ? 1 : 0),
+					totalVaultSize: currentVolume.totalVaultSize + fileMetrics.fileSize,
+					averageWordsPerFile: totalWords / totalMarkdownFiles,
+				}
+			});
+		});
 	}
 
-
-	async processDeletedMarkdownFile(file: TFile) {
-		const currentVolume = this.stateManager.getVaultMetricsState().volume;
-		const cachedFileMetrics = this.stateManager.getFileStatsPerPath(file.path) ?? DailyMapper.getEmptyActiveFileMetrics();
-		
-		const totalWords = Math.max(0, currentVolume.snapshot.totalWords - cachedFileMetrics.words);
-		const totalMarkdownFiles = Math.max(0, currentVolume.totalMarkdownFiles - 1);
-
-		this.stateManager.emitNewState({
-			volume: {
-				...currentVolume,
-				snapshot: {
-					totalWords,
-					totalCharacters: Math.max(0, currentVolume.snapshot.totalCharacters - cachedFileMetrics.characters),
-					totalSentences: Math.max(0,currentVolume.snapshot.totalSentences - cachedFileMetrics.sentences)
-				},
-
-				totalMarkdownFiles,
-				totalFiles: Math.max(0, currentVolume.totalFiles - 1),
-				totalOrphansFiles: Math.max(0, currentVolume.totalOrphansFiles - (cachedFileMetrics.isOrphanFile ? 1 : 0)),
-				totalVaultSize: Math.max(0, currentVolume.totalVaultSize - cachedFileMetrics.fileSize),
-				averageWordsPerFile: totalMarkdownFiles > 0 ? totalWords / totalMarkdownFiles : 0,
+	async processDeletedMarkdownFile(file: TFile): Promise<void> {
+		await this.enqueueMutation(async () => {
+			if (!this.vaultInitialized) {
+				return;
 			}
-		});
 
-		this.stateManager.removeFileCache(file.path);
+			const cachedFileMetrics = this.stateManager.getFileStatsPerPath(file.path);
+			this.stateManager.removeFileCache(file.path);
+
+			if (cachedFileMetrics === undefined) {
+				await this.volumesLoad("all");
+				return;
+			}
+
+			const currentVolume = this.stateManager.getVaultMetricsState().volume;
+			const totalWords = Math.max(0, currentVolume.snapshot.totalWords - cachedFileMetrics.words);
+			const totalMarkdownFiles = Math.max(0, currentVolume.totalMarkdownFiles - 1);
+
+			this.stateManager.emitNewState({
+				volume: {
+					...currentVolume,
+					snapshot: {
+						totalWords,
+						totalCharacters: Math.max(0, currentVolume.snapshot.totalCharacters - cachedFileMetrics.characters),
+						totalSentences: Math.max(0, currentVolume.snapshot.totalSentences - cachedFileMetrics.sentences)
+					},
+
+					totalMarkdownFiles,
+					totalFiles: Math.max(0, currentVolume.totalFiles - 1),
+					totalOrphansFiles: Math.max(0, currentVolume.totalOrphansFiles - (cachedFileMetrics.isOrphanFile ? 1 : 0)),
+					totalVaultSize: Math.max(0, currentVolume.totalVaultSize - cachedFileMetrics.fileSize),
+					averageWordsPerFile: totalMarkdownFiles > 0 ? totalWords / totalMarkdownFiles : 0,
+				}
+			});
+		});
 	}
 
 	processFolders(): void {
@@ -292,22 +326,29 @@ export class StatProcessor {
 			return;
 		}
 
-		const cachedMetrics = this.stateManager.getFileStatsPerPath(oldPath);
-		this.stateManager.removeFileCache(oldPath);
+		await this.enqueueMutation(async () => {
+			if (!this.vaultInitialized) {
+				return;
+			}
 
-		if (cachedMetrics) {
-			this.stateManager.setFileCache(file.path, {
-				...cachedMetrics,
-				name: file.name,
-				path: file.path,
-			});
-			return;
-		}
+			const cachedMetrics = this.stateManager.getFileStatsPerPath(oldPath);
+			this.stateManager.removeFileCache(oldPath);
 
-		this.stateManager.setFileCache(
-			file.path,
-			await this.calculator.getFileMetrics(file)
-		);
+			if (cachedMetrics) {
+				this.stateManager.setFileCache(file.path, {
+					...cachedMetrics,
+					name: file.name,
+					path: file.path,
+				});
+			} else {
+				this.stateManager.setFileCache(
+					file.path,
+					await this.calculator.getFileMetrics(file)
+				);
+			}
+
+			this.stateManager.notifyFileCacheChanged();
+		});
 	}
 
 	/**
@@ -319,31 +360,40 @@ export class StatProcessor {
 	}
 
 	async vaultLoad(range: TimeRange) {
-		const files = this.vaultService.getFilesByRange(range);
+		await this.enqueueMutation(async () => {
+			const files = this.vaultService.getFilesByRange(range);
 
-		await Promise.all(files.map(async (file) => {
-			const stats = await this.calculator.getFileMetrics(file);
-			this.stateManager.setFileCache(file.path, stats);
-		}))
-
-		const metricLoads = [
-			["volume", this.volumesLoad(range)],
-			["estimates", this.estimatesLoad(range)],
-			["appears", this.appearsLoad(range)],
-			["streak", this.streakLoad(range)],
-			["storageValues", this.storageValuesLoad(range)],
-		] as const;
-
-		await Promise.all(metricLoads.map(async ([group, load]) => {
-			try {
-				await load;
-			} catch (error) {
-				Logger.state("vault metric load failed", {
-					group,
-					error: error instanceof Error ? error.message : String(error),
-				});
+			if (range === "all") {
+				this.stateManager.clearFileCache();
 			}
-		}));
 
+			await Promise.all(files.map(async (file) => {
+				const stats = await this.calculator.getFileMetrics(file);
+				this.stateManager.setFileCache(file.path, stats);
+			}));
+
+			if (range === "all") {
+				this.vaultInitialized = true;
+			}
+
+			const metricLoads = [
+				["volume", this.volumesLoad(range)],
+				["estimates", this.estimatesLoad(range)],
+				["appears", this.appearsLoad(range)],
+				["streak", this.streakLoad(range)],
+				["storageValues", this.storageValuesLoad(range)],
+			] as const;
+
+			await Promise.all(metricLoads.map(async ([group, load]) => {
+				try {
+					await load;
+				} catch (error) {
+					Logger.state("vault metric load failed", {
+						group,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}));
+		});
 	}
 }

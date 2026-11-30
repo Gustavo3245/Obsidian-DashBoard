@@ -49,11 +49,21 @@ export class StateManager {
 
 	public setFileCache(path: string, stats: FileMetrics) {
 		this.fileStatsCacheState.set(path, stats);
+		this.filePreviewCacheState.delete(path);
 	}
 
 	public removeFileCache(path: string) {
 		this.fileStatsCacheState.delete(path);
 		this.filePreviewCacheState.delete(path);
+	}
+
+	public clearFileCache(): void {
+		this.fileStatsCacheState.clear();
+		this.filePreviewCacheState.clear();
+	}
+
+	public notifyFileCacheChanged(): void {
+		this.notifyListeners();
 	}
 
 	public getFilePreview(path: string): FileMetrics | undefined {
