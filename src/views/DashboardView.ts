@@ -1,15 +1,24 @@
 import {
 	ItemView,
-	Notice,
 	setIcon,
-	Workspace,
 	WorkspaceItem,
 	WorkspaceLeaf,
 	WorkspaceSidedock,
 } from "obsidian";
 import { StateManager } from "state/StateManager";
-import { Logger } from "utils/Logger";
 import { toLocalDateKey } from "utils/DateUtils";
+import {
+	DASHBOARD_CARD_LAYOUT,
+	DASHBOARD_ICON_ID,
+	DASHBOARD_VIEW_TYPE,
+	DashboardCardElements,
+	DashboardCardModifier,
+	ESTIMATED_TIME_PROGRESS_SEGMENTS,
+	FILE_TYPE_COLORS,
+	FILE_TYPE_LABELS,
+	TOP_FOLDER_COLORS,
+} from "views/config/DashboardLayoutConfig";
+import { openDashboardView } from "views/controllers/DashboardViewLauncher";
 import {
 	getDashboardDailyAverageWords,
 	getDashboardFileTypes,
@@ -19,92 +28,14 @@ import {
 	getDashboardTopNotes,
 } from "views/DashboardViewData";
 
-export const DASHBOARD_VIEW_TYPE = "dynamic-dashboard-view";
-export const DASHBOARD_ICON_ID = "dynamic-dashboard-crystal";
-
-let dashboardOpenPromise: Promise<void> | null = null;
-
-type DashboardCardModifier =
-	| "summary"
-	| "workspace-only"
-	| "streak"
-	| "tall"
-	| "estimated"
-	| "daily-average"
-	| "total-words"
-	| "total-characters"
-	| "total-folders"
-	| "total-files"
-	| "vault-size"
-	| "average-words-per-file"
-	| "tag-insights"
-	| "vault-insights"
-	| "file-types"
-	| "recent-activity"
-	| "top-folders"
-	| "last-modified-files"
-	| "top-notes";
-
-const DASHBOARD_CARD_LAYOUT: readonly (readonly DashboardCardModifier[])[] = [
-	["summary", "total-words"],
-	["summary", "total-folders"],
-	["summary", "vault-size"],
-	["summary", "tall", "total-characters"],
-	["summary", "tall", "total-files"],
-	["summary", "average-words-per-file"],
-	["estimated"],
-	["tall", "daily-average"],
-	["file-types"],
-	["tag-insights"],
-	["workspace-only", "vault-insights"],
-	["recent-activity"],
-	["streak"],
-	["workspace-only", "top-folders"],
-	["workspace-only", "last-modified-files"],
-	["workspace-only", "top-notes"],
-];
-
-const FILE_TYPE_COLORS = [
-	"var(--color-purple)",
-	"var(--color-blue)",
-	"var(--color-green)",
-	"var(--color-yellow)",
-] as const;
-const TOP_FOLDER_COLORS = [
-	"var(--color-purple)",
-	"var(--color-blue)",
-	"var(--color-green)",
-	"var(--color-yellow)",
-	"var(--color-orange)",
-] as const;
-const ESTIMATED_TIME_PROGRESS_SEGMENTS = 20;
-const FILE_TYPE_LABELS = {
-	markdown: "Markdown",
-	canvas: "Canvas",
-	excalidraw: "Excalidraw",
-	other: "Other",
-} as const;
+export { DASHBOARD_ICON_ID, DASHBOARD_VIEW_TYPE, openDashboardView };
 
 function getPaletteColor(colors: readonly string[], index: number): string {
 	return colors[index] ?? colors[colors.length - 1] ?? "var(--color-purple)";
 }
 
 export class DashboardView extends ItemView {
-	private dailyAverageCard: HTMLElement | null = null;
-	private estimatedTimeCard: HTMLElement | null = null;
-	private totalCharactersCard: HTMLElement | null = null;
-	private totalFilesCard: HTMLElement | null = null;
-	private totalFoldersCard: HTMLElement | null = null;
-	private totalWordsCard: HTMLElement | null = null;
-	private vaultSizeCard: HTMLElement | null = null;
-	private averageWordsPerFileCard: HTMLElement | null = null;
-	private streakCard: HTMLElement | null = null;
-	private fileTypesCard: HTMLElement | null = null;
-	private tagInsightsCard: HTMLElement | null = null;
-	private vaultInsightsCard: HTMLElement | null = null;
-	private recentActivityCard: HTMLElement | null = null;
-	private topFoldersCard: HTMLElement | null = null;
-	private topNotesCard: HTMLElement | null = null;
+	private cards: DashboardCardElements = {};
 	private dailyAverageResizeObserver: ResizeObserver | null = null;
 	private streakResizeObserver: ResizeObserver | null = null;
 	private unsubscribeState: (() => void) | null = null;
@@ -138,17 +69,19 @@ export class DashboardView extends ItemView {
 		this.registerEvent(
 			this.app.workspace.on("layout-change", () => this.updateLayoutMode())
 		);
-		if (this.dailyAverageCard) {
+		const dailyAverageCard = this.cards["daily-average"];
+		if (dailyAverageCard) {
 			this.dailyAverageResizeObserver = new ResizeObserver(
 				() => this.renderDailyAverageWords()
 			);
-			this.dailyAverageResizeObserver.observe(this.dailyAverageCard);
+			this.dailyAverageResizeObserver.observe(dailyAverageCard);
 		}
-		if (this.streakCard) {
+		const streakCard = this.cards.streak;
+		if (streakCard) {
 			this.streakResizeObserver = new ResizeObserver(
 				() => this.renderWritingStreak()
 			);
-			this.streakResizeObserver.observe(this.streakCard);
+			this.streakResizeObserver.observe(streakCard);
 		}
 		this.renderStateMetrics();
 		this.renderFileTypes();
@@ -182,21 +115,7 @@ export class DashboardView extends ItemView {
 			window.clearTimeout(this.presentationRefreshTimer);
 			this.presentationRefreshTimer = null;
 		}
-		this.dailyAverageCard = null;
-		this.estimatedTimeCard = null;
-		this.totalCharactersCard = null;
-		this.totalFilesCard = null;
-		this.totalFoldersCard = null;
-		this.totalWordsCard = null;
-		this.vaultSizeCard = null;
-		this.averageWordsPerFileCard = null;
-		this.streakCard = null;
-		this.fileTypesCard = null;
-		this.tagInsightsCard = null;
-		this.vaultInsightsCard = null;
-		this.recentActivityCard = null;
-		this.topFoldersCard = null;
-		this.topNotesCard = null;
+		this.cards = {};
 		this.containerEl.removeClass("dynamic-dashboard-container");
 		this.containerEl.removeClass("dynamic-dashboard-container--workspace");
 		this.contentEl.removeClass("dynamic-dashboard-view");
@@ -271,67 +190,11 @@ export class DashboardView extends ItemView {
 			text: "All time",
 		});
 
-		for (const modifiers of DASHBOARD_CARD_LAYOUT) {
-			const card = this.createCard(dashboard, modifiers);
-
-			if (modifiers.includes("estimated")) {
-				this.estimatedTimeCard = card;
-			}
-
-			if (modifiers.includes("total-words")) {
-				this.totalWordsCard = card;
-			}
-
-			if (modifiers.includes("total-characters")) {
-				this.totalCharactersCard = card;
-			}
-
-			if (modifiers.includes("total-folders")) {
-				this.totalFoldersCard = card;
-			}
-
-			if (modifiers.includes("total-files")) {
-				this.totalFilesCard = card;
-			}
-
-			if (modifiers.includes("vault-size")) {
-				this.vaultSizeCard = card;
-			}
-
-			if (modifiers.includes("average-words-per-file")) {
-				this.averageWordsPerFileCard = card;
-			}
-
-			if (modifiers.includes("daily-average")) {
-				this.dailyAverageCard = card;
-			}
-
-			if (modifiers.includes("streak")) {
-				this.streakCard = card;
-			}
-
-			if (modifiers.includes("file-types")) {
-				this.fileTypesCard = card;
-			}
-
-			if (modifiers.includes("tag-insights")) {
-				this.tagInsightsCard = card;
-			}
-
-			if (modifiers.includes("vault-insights")) {
-				this.vaultInsightsCard = card;
-			}
-
-			if (modifiers.includes("recent-activity")) {
-				this.recentActivityCard = card;
-			}
-
-			if (modifiers.includes("top-folders")) {
-				this.topFoldersCard = card;
-			}
-
-			if (modifiers.includes("top-notes")) {
-				this.topNotesCard = card;
+		this.cards = {};
+		for (const definition of DASHBOARD_CARD_LAYOUT) {
+			const card = this.createCard(dashboard, definition.modifiers);
+			if (definition.key) {
+				this.cards[definition.key] = card;
 			}
 		}
 	}
@@ -386,14 +249,15 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderRecentActivity(): void {
-		if (!this.recentActivityCard) {
+		const card = this.cards["recent-activity"];
+		if (!card) {
 			return;
 		}
 
 		const activities = getDashboardRecentActivities(this.app.vault.getMarkdownFiles());
 
-		this.recentActivityCard.empty();
-		const title = this.recentActivityCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-recent-activity-title",
 		});
 		const titleIcon = title.createSpan({
@@ -401,7 +265,7 @@ export class DashboardView extends ItemView {
 		});
 		setIcon(titleIcon, "history");
 		title.createSpan({ text: "Recent activity" });
-		const list = this.recentActivityCard.createDiv({
+		const list = card.createDiv({
 			cls: "dynamic-recent-activity-list",
 		});
 
@@ -438,7 +302,7 @@ export class DashboardView extends ItemView {
 			});
 		}
 
-		const button = this.recentActivityCard.createEl("button", {
+		const button = card.createEl("button", {
 			cls: "dynamic-recent-activity-button",
 			text: "View all activity",
 		});
@@ -471,20 +335,21 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderFileTypes(): void {
-		if (!this.fileTypesCard) {
+		const card = this.cards["file-types"];
+		if (!card) {
 			return;
 		}
 
 		const visibleMetrics = getDashboardFileTypes(this.app.vault.getFiles());
 
-		this.fileTypesCard.empty();
-		const title = this.fileTypesCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-file-types-title",
 		});
 		const titleIcon = title.createSpan({ cls: "dynamic-file-types-title-icon" });
 		setIcon(titleIcon, "files");
 		title.createSpan({ text: "File types" });
-		const body = this.fileTypesCard.createDiv({
+		const body = card.createDiv({
 			cls: "dynamic-file-types-body",
 		});
 
@@ -514,15 +379,16 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTopFolders(): void {
-		if (!this.topFoldersCard) {
+		const card = this.cards["top-folders"];
+		if (!card) {
 			return;
 		}
 
 		const folders = getDashboardTopFolders(this.app.vault.getFiles());
 		const maximumFileCount = folders[0]?.fileCount ?? 0;
 
-		this.topFoldersCard.empty();
-		const title = this.topFoldersCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-top-folders-title",
 		});
 		const titleIcon = title.createSpan({
@@ -535,7 +401,7 @@ export class DashboardView extends ItemView {
 			text: "(by file count)",
 		});
 
-		const list = this.topFoldersCard.createDiv({
+		const list = card.createDiv({
 			cls: "dynamic-top-folders-list",
 		});
 
@@ -584,7 +450,7 @@ export class DashboardView extends ItemView {
 			});
 		}
 
-		const button = this.topFoldersCard.createEl("button", {
+		const button = card.createEl("button", {
 			cls: "dynamic-top-folders-button",
 			text: "View all folders",
 		});
@@ -597,15 +463,16 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTopNotes(): void {
-		if (!this.topNotesCard) {
+		const card = this.cards["top-notes"];
+		if (!card) {
 			return;
 		}
 
 		const notes = getDashboardTopNotes(this.stateManager.getFilesStats());
 		const maximumCharacterCount = notes[0]?.characterCount ?? 0;
 
-		this.topNotesCard.empty();
-		const title = this.topNotesCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-top-folders-title dynamic-top-notes-title",
 		});
 		const titleIcon = title.createSpan({
@@ -618,7 +485,7 @@ export class DashboardView extends ItemView {
 			text: "(by character count)",
 		});
 
-		const list = this.topNotesCard.createDiv({
+		const list = card.createDiv({
 			cls: "dynamic-top-folders-list",
 		});
 
@@ -668,7 +535,7 @@ export class DashboardView extends ItemView {
 			});
 		}
 
-		const button = this.topNotesCard.createEl("button", {
+		const button = card.createEl("button", {
 			cls: "dynamic-top-folders-button",
 			text: "View all notes",
 		});
@@ -681,7 +548,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderVaultInsights(): void {
-		if (!this.vaultInsightsCard) {
+		const card = this.cards["vault-insights"];
+		if (!card) {
 			return;
 		}
 
@@ -694,8 +562,8 @@ export class DashboardView extends ItemView {
 			? "No folder found"
 			: `/${mostActiveFolder}`;
 
-		this.vaultInsightsCard.empty();
-		const title = this.vaultInsightsCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-vault-insights-title",
 		});
 		const titleIcon = title.createSpan({
@@ -704,7 +572,7 @@ export class DashboardView extends ItemView {
 		setIcon(titleIcon, "folder");
 		title.createSpan({ text: "Vault insights" });
 
-		const content = this.vaultInsightsCard.createDiv({
+		const content = card.createDiv({
 			cls: "dynamic-vault-insights-content",
 		});
 		const folderSection = content.createDiv({
@@ -747,7 +615,7 @@ export class DashboardView extends ItemView {
 			});
 		}
 
-		const button = this.vaultInsightsCard.createEl("button", {
+		const button = card.createEl("button", {
 			cls: "dynamic-vault-insights-button",
 			text: `View all (${markdownFiles.length.toLocaleString()})`,
 		});
@@ -786,7 +654,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTagInsights(): void {
-		if (!this.tagInsightsCard) {
+		const card = this.cards["tag-insights"];
+		if (!card) {
 			return;
 		}
 
@@ -818,8 +687,8 @@ export class DashboardView extends ItemView {
 			},
 		] as const;
 
-		this.tagInsightsCard.empty();
-		const title = this.tagInsightsCard.createDiv({
+		card.empty();
+		const title = card.createDiv({
 			cls: "dynamic-tag-insights-title",
 		});
 		const titleIcon = title.createSpan({
@@ -828,7 +697,7 @@ export class DashboardView extends ItemView {
 		setIcon(titleIcon, "tag");
 		title.createSpan({ text: "Tag insights" });
 
-		const list = this.tagInsightsCard.createEl("ol", {
+		const list = card.createEl("ol", {
 			cls: "dynamic-tag-insights-list",
 		});
 
@@ -866,7 +735,7 @@ export class DashboardView extends ItemView {
 			);
 		}
 
-		const uniqueTags = this.tagInsightsCard.createDiv({
+		const uniqueTags = card.createDiv({
 			cls: "dynamic-tag-insights-total",
 		});
 		const uniqueTagsLabel = uniqueTags.createDiv({
@@ -888,7 +757,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTotalWords(): void {
-		if (!this.totalWordsCard) {
+		const card = this.cards["total-words"];
+		if (!card) {
 			return;
 		}
 
@@ -902,7 +772,7 @@ export class DashboardView extends ItemView {
 			? totalWords / totalSentences
 			: 0;
 		this.renderSummaryMetric(
-			this.totalWordsCard,
+			card,
 			"Words",
 			totalWords,
 			"pen-line",
@@ -916,7 +786,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTotalCharacters(): void {
-		if (!this.totalCharactersCard) {
+		const card = this.cards["total-characters"];
+		if (!card) {
 			return;
 		}
 
@@ -930,7 +801,7 @@ export class DashboardView extends ItemView {
 			? totalCharacters / totalWords
 			: 0;
 		this.renderSummaryMetric(
-			this.totalCharactersCard,
+			card,
 			"Characters",
 			totalCharacters,
 			"case-sensitive",
@@ -944,7 +815,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTotalFolders(): void {
-		if (!this.totalFoldersCard) {
+		const card = this.cards["total-folders"];
+		if (!card) {
 			return;
 		}
 
@@ -958,7 +830,7 @@ export class DashboardView extends ItemView {
 			? totalMarkdownFiles / totalFolders
 			: 0;
 		this.renderSummaryMetric(
-			this.totalFoldersCard,
+			card,
 			"Folders",
 			totalFolders,
 			"folder",
@@ -972,7 +844,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderTotalFiles(): void {
-		if (!this.totalFilesCard) {
+		const card = this.cards["total-files"];
+		if (!card) {
 			return;
 		}
 
@@ -986,7 +859,7 @@ export class DashboardView extends ItemView {
 			? totalFiles / totalFolders
 			: 0;
 		this.renderSummaryMetric(
-			this.totalFilesCard,
+			card,
 			"Files",
 			totalFiles,
 			"file-text",
@@ -1000,7 +873,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderVaultSize(): void {
-		if (!this.vaultSizeCard) {
+		const card = this.cards["vault-size"];
+		if (!card) {
 			return;
 		}
 
@@ -1009,7 +883,7 @@ export class DashboardView extends ItemView {
 			? volume.totalVaultSize / volume.totalFiles
 			: 0;
 		this.renderSummaryMetric(
-			this.vaultSizeCard,
+			card,
 			"Vault size",
 			this.formatStorageSize(volume.totalVaultSize, 2),
 			"database",
@@ -1023,7 +897,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderAverageWordsPerFile(): void {
-		if (!this.averageWordsPerFileCard) {
+		const card = this.cards["average-words-per-file"];
+		if (!card) {
 			return;
 		}
 
@@ -1035,7 +910,7 @@ export class DashboardView extends ItemView {
 			this.stateManager.getDailyMetricsState()
 		).changePercentage;
 		this.renderSummaryMetric(
-			this.averageWordsPerFileCard,
+			card,
 			"Words per file",
 			averageWordsPerFile.toLocaleString("en-US", {
 				maximumFractionDigits: 2,
@@ -1165,7 +1040,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderEstimatedTime(): void {
-		if (!this.estimatedTimeCard) {
+		const card = this.cards.estimated;
+		if (!card) {
 			return;
 		}
 
@@ -1180,8 +1056,8 @@ export class DashboardView extends ItemView {
 		);
 		const maximumSeconds = Math.max(readingSeconds, speakingSeconds);
 
-		this.estimatedTimeCard.empty();
-		const content = this.estimatedTimeCard.createDiv({
+		card.empty();
+		const content = card.createDiv({
 			cls: "dynamic-estimated-time",
 		});
 		const title = content.createDiv({
@@ -1324,14 +1200,15 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderDailyAverageWords(): void {
-		if (!this.dailyAverageCard) {
+		const card = this.cards["daily-average"];
+		if (!card) {
 			return;
 		}
 
 		const metric = getDashboardDailyAverageWords(
 			this.stateManager.getDailyMetricsState()
 		);
-		const availablePlotWidth = Math.max(0, this.dailyAverageCard.clientWidth - 64);
+		const availablePlotWidth = Math.max(0, card.clientWidth - 64);
 		const visibleDays = Math.max(
 			7,
 			Math.min(30, Math.floor((availablePlotWidth + 2) / 8))
@@ -1348,8 +1225,8 @@ export class DashboardView extends ItemView {
 			metric.changePercentage
 		);
 
-		this.dailyAverageCard.empty();
-		const content = this.dailyAverageCard.createDiv({
+		card.empty();
+		const content = card.createDiv({
 			cls: "dynamic-daily-average",
 		});
 		content.setAttribute(
@@ -1486,7 +1363,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderWritingStreak(): void {
-		if (!this.streakCard) {
+		const card = this.cards.streak;
+		if (!card) {
 			return;
 		}
 
@@ -1496,10 +1374,10 @@ export class DashboardView extends ItemView {
 		const cellGap = 2;
 		const baseCellSize = isWorkspace ? 8 : 9;
 		const horizontalCellSize = Math.floor(
-			(this.streakCard.clientWidth - 48 - (52 * cellGap)) / 53
+			(card.clientWidth - 48 - (52 * cellGap)) / 53
 		);
 		const verticalCellSize = Math.floor(
-			(this.streakCard.clientHeight - 54 - (6 * cellGap)) / 7
+			(card.clientHeight - 54 - (6 * cellGap)) / 7
 		);
 		const cellSize = isWorkspace
 			? Math.max(
@@ -1507,13 +1385,13 @@ export class DashboardView extends ItemView {
 				Math.min(20, horizontalCellSize, verticalCellSize)
 			)
 			: baseCellSize;
-		const availableWidth = Math.max(0, this.streakCard.clientWidth - 38);
+		const availableWidth = Math.max(0, card.clientWidth - 38);
 
-		this.streakCard.style.setProperty(
+		card.style.setProperty(
 			"--dynamic-streak-cell-size",
 			`${cellSize}px`
 		);
-		this.streakCard.style.setProperty(
+		card.style.setProperty(
 			"--dynamic-streak-cell-gap",
 			`${cellGap}px`
 		);
@@ -1522,9 +1400,9 @@ export class DashboardView extends ItemView {
 			Math.min(53, Math.floor((availableWidth + cellGap) / (cellSize + cellGap)))
 		);
 
-		this.streakCard.empty();
+		card.empty();
 
-		const header = this.streakCard.createDiv({
+		const header = card.createDiv({
 			cls: "dynamic-writing-streak-header",
 		});
 		header.createSpan({
@@ -1540,7 +1418,7 @@ export class DashboardView extends ItemView {
 			text: `${this.stateManager.getVaultMetricsState().streak.streakCount} days`,
 		});
 
-		const body = this.streakCard.createDiv({
+		const body = card.createDiv({
 			cls: "dynamic-writing-streak-body",
 		});
 		const weekdayLabels = body.createDiv({
@@ -1644,48 +1522,4 @@ export class DashboardView extends ItemView {
 		return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 	}
 
-}
-
-export function openDashboardView(
-	workspace: Workspace
-): Promise<void> {
-	if (dashboardOpenPromise) {
-		return dashboardOpenPromise;
-	}
-
-	dashboardOpenPromise = revealDashboardView(workspace)
-		.catch((error: unknown) => {
-			Logger.lifecycle("dashboard view opening failed", {
-				error: error instanceof Error ? error.message : String(error),
-			});
-			new Notice("Could not open the dynamic dashboard.");
-		})
-		.finally(() => {
-			dashboardOpenPromise = null;
-		});
-
-	return dashboardOpenPromise;
-}
-
-async function revealDashboardView(
-	workspace: Workspace
-): Promise<void> {
-	const existingLeaf = workspace.getLeavesOfType(DASHBOARD_VIEW_TYPE)[0];
-	const leaf = existingLeaf
-		?? workspace.getLeftLeaf(false)
-		?? workspace.getLeaf("tab");
-
-	if (!existingLeaf) {
-		await leaf.setViewState({
-			type: DASHBOARD_VIEW_TYPE,
-			active: true,
-		});
-	}
-
-	if (typeof workspace.revealLeaf === "function") {
-		await workspace.revealLeaf(leaf);
-		return;
-	}
-
-	workspace.setActiveLeaf(leaf, { focus: true });
 }
