@@ -74,15 +74,15 @@ export class DashboardView extends ItemView {
 		);
 		this.dailyAverageResizeObserver = this.observeCardResize("daily-average", () => {
 			this.withCard("daily-average", (card) =>
-				renderDailyAverageWordsCard(card, this.stateManager.getDailyMetricsState())
+				renderDailyAverageWordsCard(card, this.stateManager.getLiveDailyMetricsState())
 			);
 		});
 		this.streakResizeObserver = this.observeCardResize("streak", () => {
 			this.withCard("streak", (card) =>
 				renderWritingStreakCard(
 					card,
-					this.stateManager.getVaultMetricsState().streak.streakCount,
-					this.stateManager.getDailyMetricsState(),
+					this.stateManager.getLiveVaultMetricsState().streak.streakCount,
+					this.stateManager.getLiveDailyMetricsState(),
 					this.isWorkspaceMode()
 				)
 			);
@@ -97,8 +97,8 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderStateMetrics(): void {
-		const vaultMetrics = this.stateManager.getVaultMetricsState();
-		const dailyHistory = this.stateManager.getDailyMetricsState();
+		const vaultMetrics = this.stateManager.getLiveVaultMetricsState();
+		const dailyHistory = this.stateManager.getLiveDailyMetricsState();
 		this.withCard("daily-average", (card) => renderDailyAverageWordsCard(card, dailyHistory));
 		this.withCard("estimated", (card) => renderEstimatedTimeCard(card, vaultMetrics.estimates));
 		this.withCard("total-characters", (card) => renderTotalCharactersCard(card, vaultMetrics));
@@ -126,7 +126,7 @@ export class DashboardView extends ItemView {
 			)
 		);
 		this.withCard("top-notes", (card) =>
-			renderTopNotesCard(card, this.stateManager.getFilesStats())
+			renderTopNotesCard(card, this.stateManager.getLiveFilesStats())
 		);
 	}
 
@@ -163,13 +163,13 @@ export class DashboardView extends ItemView {
 		}
 		this.containerEl.toggleClass("dynamic-dashboard-container--workspace", isWorkspace);
 		this.withCard("daily-average", (card) =>
-			renderDailyAverageWordsCard(card, this.stateManager.getDailyMetricsState())
+			renderDailyAverageWordsCard(card, this.stateManager.getLiveDailyMetricsState())
 		);
 		this.withCard("streak", (card) =>
 			renderWritingStreakCard(
 				card,
-				this.stateManager.getVaultMetricsState().streak.streakCount,
-				this.stateManager.getDailyMetricsState(),
+				this.stateManager.getLiveVaultMetricsState().streak.streakCount,
+				this.stateManager.getLiveDailyMetricsState(),
 				isWorkspace
 			)
 		);
@@ -271,12 +271,12 @@ export class DashboardView extends ItemView {
 			this.withCard("vault-insights", (card) =>
 				renderVaultInsightsCard(
 					card,
-					this.stateManager.getVaultMetricsState().appears.mostActiveFolder,
+					this.stateManager.getLiveVaultMetricsState().appears.mostActiveFolder,
 					markdownFiles
 				)
 			);
 			this.withCard("top-notes", (card) =>
-				renderTopNotesCard(card, this.stateManager.getFilesStats())
+				renderTopNotesCard(card, this.stateManager.getLiveFilesStats())
 			);
 		}, 150);
 	}

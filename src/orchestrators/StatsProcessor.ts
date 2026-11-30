@@ -25,19 +25,37 @@ export class StatProcessor {
 	}
 
 	updatePreviewMetrics(path: string, data: string): void {
-		
-		const currentFilePreview = this.stateManager.getFilePreview(path)
-			?? this.stateManager.getFileStatsPerPath(path);
+		if (!this.vaultInitialized) {
+			return;
+		}
+
+		const baseFileMetrics = this.stateManager.getFileStatsPerPath(path);
+		if (baseFileMetrics === undefined) {
+			return;
+		}
 
 		const previewMetrics = this.vaultService.getContentMetricsFromMemory(data);
+		if (previewMetrics.words === baseFileMetrics.words
+			&& previewMetrics.characters === baseFileMetrics.characters
+			&& previewMetrics.sentences === baseFileMetrics.sentences) {
+			this.stateManager.clearFilePreview(path);
+			return;
+		}
+
+		const currentPreview = this.stateManager.getFilePreview(path);
+		if (currentPreview !== undefined
+			&& currentPreview.words === previewMetrics.words
+			&& currentPreview.characters === previewMetrics.characters
+			&& currentPreview.sentences === previewMetrics.sentences) {
+			return;
+		}
 
 		const updatedFilePreview = DailyMapper.mapToFileMetrics({
-			...currentFilePreview,
+			...baseFileMetrics,
 			characters: previewMetrics.characters,
 			words: previewMetrics.words,
 			sentences: previewMetrics.sentences,
-			}
-		)
+		});
 
 		this.stateManager.setFilePreview(path, updatedFilePreview);
 	}

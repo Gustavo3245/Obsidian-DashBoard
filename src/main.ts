@@ -194,6 +194,7 @@ export default class DashboardPlugin extends Plugin {
 	onunload(): void {
 		Logger.lifecycle("plugin unloading");
 		this.pluginUnloading = true;
+		this.vaultEvent?.dispose();
 		this.serviceContainer.sessionService.stopTracking();
 		void this.serviceContainer.stateManager.flushPendingSave();
 	}

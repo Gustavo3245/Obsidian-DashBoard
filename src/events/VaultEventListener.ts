@@ -13,6 +13,9 @@ export class VaultEventListener {
 
 	/** Debounce timer used to group consecutive metadata cache changes. */
 	private metadataChangedTimer: number | null = null;
+	/** Debounce timer used to throttle quick-preview live metric projections. */
+	private previewTimer: number | null = null;
+	private pendingPreview: { path: string; data: string } | null = null;
 	/**
 	 * Registers the Obsidian workspace and Vault events used by the plugin.
 	 * Every event reports user activity to SessionService and delegates metric
@@ -41,7 +44,7 @@ export class VaultEventListener {
 				});
 
 				this.sessionService.pingActivity();
-				void this.handlePreviewAbsctractFile(AbstractFile, data);
+				this.handlePreviewAbsctractFile(AbstractFile, data);
 			})
 		)
 
@@ -219,13 +222,40 @@ export class VaultEventListener {
 
 	/**
 	 * Handles the current editor preview for a Markdown file.
-	 * The unsaved text is analyzed in memory and stored in the preview cache,
-	 * without replacing the confirmed metrics used for incremental deltas.
+	 * The unsaved text is debounced, analyzed in memory, and stored in the
+	 * preview cache without replacing confirmed metrics used for deltas.
 	 */
-	private async handlePreviewAbsctractFile(AbstractFile: TAbstractFile, data: string) {
-		if (AbstractFile instanceof TFile && AbstractFile.extension === 'md') {
-			this.processor.updatePreviewMetrics(AbstractFile.path, data);
+	private handlePreviewAbsctractFile(AbstractFile: TAbstractFile, data: string): void {
+		if (!(AbstractFile instanceof TFile) || AbstractFile.extension !== 'md') {
+			return;
 		}
+
+		this.pendingPreview = { path: AbstractFile.path, data };
+		if (this.previewTimer !== null) {
+			window.clearTimeout(this.previewTimer);
+		}
+
+		this.previewTimer = window.setTimeout(() => {
+			this.previewTimer = null;
+			const pending = this.pendingPreview;
+			this.pendingPreview = null;
+			if (pending !== null) {
+				this.processor.updatePreviewMetrics(pending.path, pending.data);
+			}
+		}, 150);
+	}
+
+	/** Clear pending debounce timers when the plugin is unloaded. */
+	public dispose(): void {
+		if (this.metadataChangedTimer !== null) {
+			window.clearTimeout(this.metadataChangedTimer);
+			this.metadataChangedTimer = null;
+		}
+		if (this.previewTimer !== null) {
+			window.clearTimeout(this.previewTimer);
+			this.previewTimer = null;
+		}
+		this.pendingPreview = null;
 	}
 
 	/**

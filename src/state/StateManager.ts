@@ -3,6 +3,11 @@ import { DailyMetrics } from "models/DailyMetrics";
 import { FileMetrics } from "models/FileMetrics";
 import { VaultMapper } from "mappers/VaultMapper";
 import { DailyMapper } from "mappers/DailyMapper";
+import {
+	projectLiveDailyMetrics,
+	projectLiveFilesStats,
+	projectLiveVaultMetrics,
+} from "state/LiveMetricsProjector";
 import { Logger } from "utils/Logger";
 
 export type StateListener = () => void;
@@ -39,12 +44,27 @@ export class StateManager {
 		return this.vaultMetricsState;
 	}
 
+	public getLiveVaultMetricsState(): VaultMetrics {
+		return projectLiveVaultMetrics(
+			this.vaultMetricsState,
+			this.fileStatsCacheState,
+			this.filePreviewCacheState
+		);
+	}
+
 	public getFileStatsPerPath(path: string,): FileMetrics | undefined {
 		return this.fileStatsCacheState.get(path);
 	}
 
 	public getFilesStats() {
 		return this.fileStatsCacheState.values();
+	}
+
+	public getLiveFilesStats(): Iterable<FileMetrics> {
+		return projectLiveFilesStats(
+			this.fileStatsCacheState,
+			this.filePreviewCacheState
+		);
 	}
 
 	public setFileCache(path: string, stats: FileMetrics) {
@@ -72,6 +92,13 @@ export class StateManager {
 
 	public setFilePreview(path: string, stats: FileMetrics): void {
 		this.filePreviewCacheState.set(path, stats);
+		this.notifyListeners();
+	}
+
+	public clearFilePreview(path: string): void {
+		if (this.filePreviewCacheState.delete(path)) {
+			this.notifyListeners();
+		}
 	}
 
 	public subscribe(listener: StateListener): () => void {
@@ -81,6 +108,14 @@ export class StateManager {
 
 	public getDailyMetricsState(): Record<string, DailyMetrics> {
 		return this.dailyMetricsHistory;
+	}
+
+	public getLiveDailyMetricsState(): Record<string, DailyMetrics> {
+		return projectLiveDailyMetrics(
+			this.dailyMetricsHistory,
+			this.fileStatsCacheState,
+			this.filePreviewCacheState
+		);
 	}
 
 	public hasDailyMetricsForDate(date: string): boolean {
