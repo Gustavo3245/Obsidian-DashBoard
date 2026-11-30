@@ -1,7 +1,7 @@
 {
 	"id": "dynamic-dashboard",
 	"name": "Dynamic Dashboard",
-	"version": "1.0.0",
+	"version": "1.0.3",
 	"minAppVersion": "1.7.2",
 	"description": "Provides dynamic metrics and insights about your vault.",
 	"author": "Gustavo3245",

@@ -213,9 +213,24 @@ Ao adicionar listeners, sempre use `registerEvent`, `registerDomEvent` ou outra 
 
 ### Views
 
-- `src/views/DashboardView.ts`: registra a view e o layout-base compacto do dashboard, seus identificadores e a abertura em qualquer painel lateral; a aba pode ser movida pelo drag-and-drop nativo do Obsidian.
-- a abertura pela ribbon ou por comando é serializada, usa obrigatoriamente a sidebar esquerda e sempre revela a folha existente, inclusive quando ela está recolhida; falhas de abertura são registradas e exibidas ao usuário.
-- `src/views/DashboardViewData.ts`: deriva dados transitórios exclusivos da apresentação, como tipos de arquivo, atividade recente, top de pastas e as duas janelas do gráfico diário; esses dados não integram nem são persistidos em `VaultMetrics`.
+- `src/views/DashboardView.ts`: orquestrador enxuto da `ItemView` responsável pelo ciclo de vida da view, alternância de modo (painel lateral vs. workspace central), `ResizeObserver` nos cards `daily-average` e `streak`, debounce de eventos do Vault (`create`, `delete`, `rename`, `modify`) e assinatura reativa do `StateManager`; mantém a re-exportação de `DASHBOARD_VIEW_TYPE`, `DASHBOARD_ICON_ID` e `openDashboardView` para compatibilidade com `main.ts` e `DashboardCommands.ts`. Registra a view e o layout-base compacto do dashboard, seus identificadores e a abertura em qualquer painel lateral; a aba pode ser movida pelo drag-and-drop nativo do Obsidian.
+- `src/views/config/DashboardLayoutConfig.ts`: concentra constantes e contratos visuais da view (`DASHBOARD_VIEW_TYPE`, `DASHBOARD_ICON_ID`, `DASHBOARD_CARD_LAYOUT`, tipos `DashboardCardModifier`/`DashboardCardKey`/`DashboardCardDefinition`/`DashboardCardElements`, paletas de cores e rótulos de tipos de arquivo).
+- `src/views/controllers/DashboardViewLauncher.ts`: controlador de abertura/revelação com guarda singleton (`openDashboardView`); a abertura pela ribbon ou por comando é serializada, usa obrigatoriamente a sidebar esquerda e sempre revela a folha existente, inclusive quando ela está recolhida; falhas de abertura são registradas e exibidas ao usuário.
+- `src/views/formatters/DashboardFormatters.ts`: helpers puros de formatação e escala para apresentação (`getPaletteColor`, `formatRelativeTime`, `formatSummaryRatio`, `formatTrendPercentage`, `formatStorageSize`, `getEstimatedTimeSeconds`, `formatEstimatedTime`, `getDailyWordsAxisMaximum`, `formatDailyWordsAxisValue`, `parseDailyWordsDate`).
+- `src/views/DashboardViewData.ts`: barrel de compatibilidade que re-exporta os tipos e provedores de dados transitórios exclusivos da apresentação a partir de `views/data/DashboardActivityData` e `views/data/DashboardVaultData`; esses dados não integram nem são persistidos em `VaultMetrics`.
+- `src/views/data/DashboardActivityData.ts`: deriva métricas transitórias de atividade diária e histórico recente (`getDashboardDailyAverageWords`, `getDashboardRecentActivities`).
+- `src/views/data/DashboardVaultData.ts`: deriva métricas transitórias do Vault e arquivos (`getDashboardFileTypes`, `getDashboardTopFolders`, `getDashboardTopNotes`, `getDashboardLastModifiedFiles`).
+- `src/views/components/`: renderizadores DOM puros e sem estado para o cabeçalho e os cards do dashboard:
+  - `DashboardOverviewHeader.ts`: cabeçalho de visão geral exibido no modo de workspace central;
+  - `SummaryMetricCard.ts`: renderizador compartilhado para `Words`, `Folders`, `Vault size`, `Characters`, `Files` e `Words per file`;
+  - `EstimatedTimeCard.ts`: card combinado de tempo estimado com barras segmentadas proporcionais para leitura e fala;
+  - `DailyAverageWordsCard.ts`: gráfico diário de 30 dias com eixos, variação percentual e barras proporcionais à largura do card;
+  - `WritingStreakCard.ts`: calendário heatmap de sequência de escrita responsivo a largura e altura;
+  - `FileTypesCard.ts`: distribuição por tipos de arquivo (`Markdown`, `Canvas`, `Excalidraw`, `Other`);
+  - `TagInsightsCard.ts`: insights de tags do Vault e frontmatter com bloco inferior separado no workspace central;
+  - `VaultInsightsCard.ts`: pasta mais ativa persistida e notas Markdown modificadas mais recentemente;
+  - `RecentActivityCard.ts`: lista de atividades recentes com alternância de 1/2 colunas e botão inferior no workspace central;
+  - `RankingListCard.ts`: cards de ranking `Top folders` e `Top notes`.
 - o layout-base possui seis regiões em duas colunas e quatro linhas; entre 350px e 469px e somente com pelo menos 680px de altura, as duas linhas superiores e a fileira de detalhes preservam seus cards e recebem um terceiro card de insights de tags, formando um grid intermediário de três colunas; ao alcançar 850px de altura, o estado lateral completo também adiciona um segundo card largo antes dos detalhes; as linhas superiores mantêm 110px.
 - o calendário de `Writing streak` adiciona semanas conforme a largura disponível, limitado visualmente aos últimos 365 dias; na área central, depois de acomodar o ano, as células crescem conforme a largura e a altura disponíveis.
 - `Daily average words` deriva do histórico persistido duas janelas consecutivas de 30 dias, incluindo dias sem atividade como zero; a janela atual produz o valor e as barras, e a anterior produz a variação percentual. O valor numérico ocupa uma linha acima do gráfico, que usa toda a largura útil do card; a quantidade de barras estreitas acompanha o tamanho real do card, limitada aos 30 dias atuais.
@@ -292,7 +307,7 @@ No estado atual, `npm run build` e `npm run lint` passam. Preserve esse baseline
 
 - o ID definitivo atual é `dynamic-dashboard`; a pasta local de desenvolvimento ainda se chama `obsidian-sample-plugin`;
 - `README.md` e `styles.css` ainda carregam conteúdo do sample;
-- `package.json`, `manifest.json` e `versions.json` estão alinhados em `1.0.0`, com Obsidian mínimo `1.6.6`.
+- `package.json`, `manifest.json` e `versions.json` estão alinhados em `1.0.3`, com Obsidian mínimo `1.7.2` (mantendo o registro histórico `1.0.0`: `1.6.6` em `versions.json`).
 - preserve o ID definitivo depois do primeiro release e use SemVer sem prefixo `v`.
 
 ## Regras para alterações futuras
