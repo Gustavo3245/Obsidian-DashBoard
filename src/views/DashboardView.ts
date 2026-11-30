@@ -6,23 +6,30 @@ import {
 	WorkspaceSidedock,
 } from "obsidian";
 import { StateManager } from "state/StateManager";
-import { toLocalDateKey } from "utils/DateUtils";
+import { renderDailyAverageWordsCard } from "views/components/DailyAverageWordsCard";
+import { renderDashboardOverviewHeader } from "views/components/DashboardOverviewHeader";
+import { renderEstimatedTimeCard } from "views/components/EstimatedTimeCard";
+import {
+	renderAverageWordsPerFileCard,
+	renderTotalCharactersCard,
+	renderTotalFilesCard,
+	renderTotalFoldersCard,
+	renderTotalWordsCard,
+	renderVaultSizeCard,
+} from "views/components/SummaryMetricCard";
+import { renderWritingStreakCard } from "views/components/WritingStreakCard";
 import {
 	DASHBOARD_CARD_LAYOUT,
 	DASHBOARD_ICON_ID,
 	DASHBOARD_VIEW_TYPE,
 	DashboardCardElements,
 	DashboardCardModifier,
-	ESTIMATED_TIME_PROGRESS_SEGMENTS,
 	FILE_TYPE_COLORS,
 	FILE_TYPE_LABELS,
 	TOP_FOLDER_COLORS,
 } from "views/config/DashboardLayoutConfig";
 import { openDashboardView } from "views/controllers/DashboardViewLauncher";
-import {
-	getDashboardDailyAverageWords,
-	getDashboardRecentActivities,
-} from "views/data/DashboardActivityData";
+import { getDashboardRecentActivities } from "views/data/DashboardActivityData";
 import {
 	getDashboardFileTypes,
 	getDashboardLastModifiedFiles,
@@ -30,16 +37,8 @@ import {
 	getDashboardTopNotes,
 } from "views/data/DashboardVaultData";
 import {
-	formatDailyWordsAxisValue,
-	formatEstimatedTime,
 	formatRelativeTime,
-	formatStorageSize,
-	formatSummaryRatio,
-	formatTrendPercentage,
-	getDailyWordsAxisMaximum,
-	getEstimatedTimeSeconds,
 	getPaletteColor,
-	parseDailyWordsDate,
 } from "views/formatters/DashboardFormatters";
 
 export { DASHBOARD_ICON_ID, DASHBOARD_VIEW_TYPE, openDashboardView };
@@ -81,16 +80,30 @@ export class DashboardView extends ItemView {
 		);
 		const dailyAverageCard = this.cards["daily-average"];
 		if (dailyAverageCard) {
-			this.dailyAverageResizeObserver = new ResizeObserver(
-				() => this.renderDailyAverageWords()
-			);
+			this.dailyAverageResizeObserver = new ResizeObserver(() => {
+				const card = this.cards["daily-average"];
+				if (card) {
+					renderDailyAverageWordsCard(
+						card,
+						this.stateManager.getDailyMetricsState()
+					);
+				}
+			});
 			this.dailyAverageResizeObserver.observe(dailyAverageCard);
 		}
 		const streakCard = this.cards.streak;
 		if (streakCard) {
-			this.streakResizeObserver = new ResizeObserver(
-				() => this.renderWritingStreak()
-			);
+			this.streakResizeObserver = new ResizeObserver(() => {
+				const card = this.cards.streak;
+				if (card) {
+					renderWritingStreakCard(
+						card,
+						this.stateManager.getVaultMetricsState().streak.streakCount,
+						this.stateManager.getDailyMetricsState(),
+						this.containerEl.hasClass("dynamic-dashboard-container--workspace")
+					);
+				}
+			});
 			this.streakResizeObserver.observe(streakCard);
 		}
 		this.renderStateMetrics();
@@ -100,15 +113,44 @@ export class DashboardView extends ItemView {
 	}
 
 	private renderStateMetrics(): void {
-		this.renderDailyAverageWords();
-		this.renderEstimatedTime();
-		this.renderTotalCharacters();
-		this.renderTotalFiles();
-		this.renderTotalFolders();
-		this.renderTotalWords();
-		this.renderVaultSize();
-		this.renderAverageWordsPerFile();
-		this.renderWritingStreak();
+		const vaultMetrics = this.stateManager.getVaultMetricsState();
+		const dailyHistory = this.stateManager.getDailyMetricsState();
+		if (this.cards["daily-average"]) {
+			renderDailyAverageWordsCard(this.cards["daily-average"], dailyHistory);
+		}
+		if (this.cards.estimated) {
+			renderEstimatedTimeCard(this.cards.estimated, vaultMetrics.estimates);
+		}
+		if (this.cards["total-characters"]) {
+			renderTotalCharactersCard(this.cards["total-characters"], vaultMetrics);
+		}
+		if (this.cards["total-files"]) {
+			renderTotalFilesCard(this.cards["total-files"], vaultMetrics);
+		}
+		if (this.cards["total-folders"]) {
+			renderTotalFoldersCard(this.cards["total-folders"], vaultMetrics);
+		}
+		if (this.cards["total-words"]) {
+			renderTotalWordsCard(this.cards["total-words"], vaultMetrics);
+		}
+		if (this.cards["vault-size"]) {
+			renderVaultSizeCard(this.cards["vault-size"], vaultMetrics);
+		}
+		if (this.cards["average-words-per-file"]) {
+			renderAverageWordsPerFileCard(
+				this.cards["average-words-per-file"],
+				vaultMetrics,
+				dailyHistory
+			);
+		}
+		if (this.cards.streak) {
+			renderWritingStreakCard(
+				this.cards.streak,
+				vaultMetrics.streak.streakCount,
+				dailyHistory,
+				this.containerEl.hasClass("dynamic-dashboard-container--workspace")
+			);
+		}
 		this.renderTagInsights();
 		this.renderVaultInsights();
 		this.renderTopNotes();
@@ -155,8 +197,20 @@ export class DashboardView extends ItemView {
 			"dynamic-dashboard-container--workspace",
 			isWorkspace
 		);
-		this.renderDailyAverageWords();
-		this.renderWritingStreak();
+		if (this.cards["daily-average"]) {
+			renderDailyAverageWordsCard(
+				this.cards["daily-average"],
+				this.stateManager.getDailyMetricsState()
+			);
+		}
+		if (this.cards.streak) {
+			renderWritingStreakCard(
+				this.cards.streak,
+				this.stateManager.getVaultMetricsState().streak.streakCount,
+				this.stateManager.getDailyMetricsState(),
+				isWorkspace
+			);
+		}
 	}
 
 	private isInsideSidedock(): boolean {
@@ -182,23 +236,7 @@ export class DashboardView extends ItemView {
 		const dashboard = this.contentEl.createDiv({
 			cls: "dynamic-dashboard-layout",
 		});
-		const overview = dashboard.createDiv({ cls: "dynamic-dashboard-overview" });
-		const overviewCopy = overview.createDiv({
-			cls: "dynamic-dashboard-overview-copy",
-		});
-		const overviewTitle = overviewCopy.createSpan({
-			cls: "dynamic-dashboard-overview-title",
-		});
-		setIcon(overviewTitle.createSpan(), DASHBOARD_ICON_ID);
-		overviewTitle.appendText("Overview");
-		overviewCopy.createSpan({
-			cls: "dynamic-dashboard-overview-subtitle",
-			text: "Explore statistics and insights about your vault.",
-		});
-		overview.createSpan({
-			cls: "dynamic-dashboard-overview-range",
-			text: "All time",
-		});
+		renderDashboardOverviewHeader(dashboard);
 
 		this.cards = {};
 		for (const definition of DASHBOARD_CARD_LAYOUT) {
@@ -745,687 +783,4 @@ export class DashboardView extends ItemView {
 			`Total unique tags: ${appears.totalUniqueTags}`
 		);
 	}
-
-	private renderTotalWords(): void {
-		const card = this.cards["total-words"];
-		if (!card) {
-			return;
-		}
-
-		const totalWords = this.stateManager
-			.getVaultMetricsState()
-			.volume.snapshot.totalWords;
-		const totalSentences = this.stateManager
-			.getVaultMetricsState()
-			.volume.snapshot.totalSentences;
-		const wordsPerSentence = totalSentences > 0
-			? totalWords / totalSentences
-			: 0;
-		this.renderSummaryMetric(
-			card,
-			"Words",
-			totalWords,
-			"pen-line",
-			"words",
-			{
-				iconName: "text",
-				modifier: "words",
-				text: `${formatSummaryRatio(wordsPerSentence)} words / sentence`,
-			}
-		);
-	}
-
-	private renderTotalCharacters(): void {
-		const card = this.cards["total-characters"];
-		if (!card) {
-			return;
-		}
-
-		const totalCharacters = this.stateManager
-			.getVaultMetricsState()
-			.volume.snapshot.totalCharacters;
-		const totalWords = this.stateManager
-			.getVaultMetricsState()
-			.volume.snapshot.totalWords;
-		const charactersPerWord = totalWords > 0
-			? totalCharacters / totalWords
-			: 0;
-		this.renderSummaryMetric(
-			card,
-			"Characters",
-			totalCharacters,
-			"case-sensitive",
-			"characters",
-			{
-				iconName: "languages",
-				modifier: "characters",
-				text: `${charactersPerWord.toFixed(1)} chars / word`,
-			}
-		);
-	}
-
-	private renderTotalFolders(): void {
-		const card = this.cards["total-folders"];
-		if (!card) {
-			return;
-		}
-
-		const totalFolders = this.stateManager
-			.getVaultMetricsState()
-			.volume.totalFolders;
-		const totalMarkdownFiles = this.stateManager
-			.getVaultMetricsState()
-			.volume.totalMarkdownFiles;
-		const notesPerFolder = totalFolders > 0
-			? totalMarkdownFiles / totalFolders
-			: 0;
-		this.renderSummaryMetric(
-			card,
-			"Folders",
-			totalFolders,
-			"folder",
-			"folders",
-			{
-				iconName: "file-text",
-				modifier: "folders",
-				text: `${formatSummaryRatio(notesPerFolder)} notes / folder`,
-			}
-		);
-	}
-
-	private renderTotalFiles(): void {
-		const card = this.cards["total-files"];
-		if (!card) {
-			return;
-		}
-
-		const totalFiles = this.stateManager
-			.getVaultMetricsState()
-			.volume.totalFiles;
-		const totalFolders = this.stateManager
-			.getVaultMetricsState()
-			.volume.totalFolders;
-		const filesPerFolder = totalFolders > 0
-			? totalFiles / totalFolders
-			: 0;
-		this.renderSummaryMetric(
-			card,
-			"Files",
-			totalFiles,
-			"file-text",
-			"files",
-			{
-				iconName: "folder",
-				modifier: "files",
-				text: `${formatSummaryRatio(filesPerFolder)} files / folder`,
-			}
-		);
-	}
-
-	private renderVaultSize(): void {
-		const card = this.cards["vault-size"];
-		if (!card) {
-			return;
-		}
-
-		const volume = this.stateManager.getVaultMetricsState().volume;
-		const averageSizePerFile = volume.totalFiles > 0
-			? volume.totalVaultSize / volume.totalFiles
-			: 0;
-		this.renderSummaryMetric(
-			card,
-			"Vault size",
-			formatStorageSize(volume.totalVaultSize, 2),
-			"database",
-			"vault-size",
-			{
-				iconName: "file",
-				modifier: "vault-size",
-				text: `${formatStorageSize(averageSizePerFile, 1)} / file`,
-			}
-		);
-	}
-
-	private renderAverageWordsPerFile(): void {
-		const card = this.cards["average-words-per-file"];
-		if (!card) {
-			return;
-		}
-
-		const averageWordsPerFile = Math.max(
-			0,
-			this.stateManager.getVaultMetricsState().volume.averageWordsPerFile
-		);
-		const writingTrend = getDashboardDailyAverageWords(
-			this.stateManager.getDailyMetricsState()
-		).changePercentage;
-		this.renderSummaryMetric(
-			card,
-			"Words per file",
-			averageWordsPerFile.toLocaleString("en-US", {
-				maximumFractionDigits: 2,
-			}),
-			"trending-up",
-			"average-words-per-file",
-			{
-				modifier: "average-words-per-file",
-				comparisonText: "vs prev. 30 days",
-				changePercentage: writingTrend,
-			}
-		);
-	}
-
-	private renderSummaryMetric(
-		card: HTMLElement,
-		label: string,
-		value: number | string,
-		iconName: string,
-		iconModifier:
-			| "words"
-			| "characters"
-			| "folders"
-			| "files"
-			| "vault-size"
-			| "average-words-per-file",
-		footer?: {
-			modifier:
-				| "words"
-				| "characters"
-				| "folders"
-				| "files"
-				| "vault-size"
-				| "average-words-per-file";
-			iconName?: string;
-			text?: string;
-			comparisonText?: string;
-			changePercentage?: number;
-		}
-	): void {
-		const normalizedValue = typeof value === "number"
-			? Math.max(0, value).toLocaleString("en-US")
-			: value;
-
-		card.empty();
-		const content = card.createDiv({
-			cls: "dynamic-summary-metric",
-		});
-		const title = content.createDiv({
-			cls: "dynamic-summary-metric-title",
-		});
-		const icon = title.createSpan({
-			cls: `dynamic-summary-metric-icon dynamic-summary-metric-icon--${iconModifier}`,
-		});
-		setIcon(icon, iconName);
-		title.createSpan({ text: label });
-		content.createDiv({
-			cls: "dynamic-summary-metric-value",
-			text: normalizedValue,
-		});
-		if (footer) {
-			const changeDirection = footer.changePercentage !== undefined
-				? footer.changePercentage > 0
-					? "positive"
-					: footer.changePercentage < 0 ? "negative" : "neutral"
-				: null;
-			const footerElement = content.createDiv({
-				cls: [
-					"dynamic-summary-metric-footer",
-					`dynamic-summary-metric-footer--${footer.modifier}`,
-					changeDirection
-						? `dynamic-summary-metric-footer--${changeDirection}`
-						: "",
-				].filter(Boolean).join(" "),
-			});
-			if (footer.iconName && footer.text) {
-				const footerIcon = footerElement.createSpan({
-					cls: "dynamic-summary-metric-footer-icon",
-				});
-				setIcon(footerIcon, footer.iconName);
-				footerElement.createSpan({
-					cls: "dynamic-summary-metric-footer-text",
-					text: footer.text,
-				});
-			} else if (
-				footer.comparisonText
-				&& footer.changePercentage !== undefined
-			) {
-				footerElement.createSpan({
-					cls: "dynamic-summary-metric-footer-comparison",
-					text: footer.comparisonText,
-				});
-				footerElement.createSpan({
-					cls: "dynamic-summary-metric-footer-trend",
-					text: formatTrendPercentage(footer.changePercentage),
-				});
-			}
-		}
-		content.setAttribute(
-			"aria-label",
-			`${label}: ${normalizedValue}${footer?.text ? `, ${footer.text}` : ""}`
-		);
-	}
-
-	private renderEstimatedTime(): void {
-		const card = this.cards.estimated;
-		if (!card) {
-			return;
-		}
-
-		const estimates = this.stateManager.getVaultMetricsState().estimates;
-		const readingTime = formatEstimatedTime(estimates.estimatedReadingTime);
-		const speakingTime = formatEstimatedTime(estimates.estimatedSpeakingTime);
-		const readingSeconds = getEstimatedTimeSeconds(
-			estimates.estimatedReadingTime
-		);
-		const speakingSeconds = getEstimatedTimeSeconds(
-			estimates.estimatedSpeakingTime
-		);
-		const maximumSeconds = Math.max(readingSeconds, speakingSeconds);
-
-		card.empty();
-		const content = card.createDiv({
-			cls: "dynamic-estimated-time",
-		});
-		const title = content.createDiv({
-			cls: "dynamic-estimated-time-title",
-		});
-		const titleIcon = title.createSpan({
-			cls: "dynamic-estimated-time-title-icon",
-		});
-		setIcon(titleIcon, "clock-3");
-		title.createSpan({ text: "Estimated time" });
-
-		const metrics = content.createDiv({
-			cls: "dynamic-estimated-time-metrics",
-		});
-		this.renderEstimatedTimeMetric(
-			metrics,
-			"Reading time",
-			readingTime,
-			"clock-3",
-			"book-open",
-			"reading",
-			maximumSeconds > 0 ? readingSeconds / maximumSeconds : 0
-		);
-		this.renderEstimatedTimeMetric(
-			metrics,
-			"Speaking time",
-			speakingTime,
-			"mic",
-			"audio-lines",
-			"speaking",
-			maximumSeconds > 0 ? speakingSeconds / maximumSeconds : 0
-		);
-	}
-
-	private renderEstimatedTimeMetric(
-		parent: HTMLElement,
-		label: string,
-		value: string,
-		valueIconName: string,
-		labelIconName: string,
-		labelIconModifier: "reading" | "speaking",
-		completion: number
-	): void {
-		const metric = parent.createDiv({
-			cls: `dynamic-estimated-time-metric dynamic-estimated-time-metric--${labelIconModifier}`,
-		});
-		const metricLabel = metric.createDiv({
-			cls: "dynamic-estimated-time-label",
-		});
-		const labelIcon = metricLabel.createSpan({
-			cls: `dynamic-estimated-time-label-icon dynamic-estimated-time-label-icon--${labelIconModifier}`,
-		});
-		setIcon(labelIcon, labelIconName);
-		metricLabel.createSpan({ text: label });
-
-		const metricValue = metric.createDiv({
-			cls: "dynamic-estimated-time-value",
-		});
-		const valueIcon = metricValue.createSpan({
-			cls: "dynamic-estimated-time-value-icon",
-		});
-		setIcon(valueIcon, valueIconName);
-		metricValue.createSpan({
-			cls: "dynamic-estimated-time-value-text",
-			text: value,
-		});
-		const hourglassIcon = metricValue.createSpan({
-			cls: "dynamic-estimated-time-hourglass-icon",
-		});
-		setIcon(hourglassIcon, "hourglass");
-
-		const normalizedCompletion = Math.min(1, Math.max(0, completion));
-		const activeSegments = normalizedCompletion > 0
-			? Math.max(
-				1,
-				Math.round(normalizedCompletion * ESTIMATED_TIME_PROGRESS_SEGMENTS)
-			)
-			: 0;
-		const progress = metric.createDiv({
-			cls: `dynamic-estimated-time-progress dynamic-estimated-time-progress--${labelIconModifier}`,
-		});
-		progress.setAttribute("role", "progressbar");
-		progress.setAttribute("aria-label", `${label} relative completion`);
-		progress.setAttribute("aria-valuemin", "0");
-		progress.setAttribute("aria-valuemax", "100");
-		progress.setAttribute(
-			"aria-valuenow",
-			String(Math.round(normalizedCompletion * 100))
-		);
-
-		for (let index = 0; index < ESTIMATED_TIME_PROGRESS_SEGMENTS; index++) {
-			progress.createSpan({
-				cls: [
-					"dynamic-estimated-time-progress-segment",
-					index < activeSegments
-						? "dynamic-estimated-time-progress-segment--active"
-						: "",
-				].filter(Boolean).join(" "),
-			});
-		}
-
-		metric.setAttribute(
-			"aria-label",
-			`${label}: ${value}, ${Math.round(normalizedCompletion * 100)}% relative completion`
-		);
-	}
-
-	private renderDailyAverageWords(): void {
-		const card = this.cards["daily-average"];
-		if (!card) {
-			return;
-		}
-
-		const metric = getDashboardDailyAverageWords(
-			this.stateManager.getDailyMetricsState()
-		);
-		const availablePlotWidth = Math.max(0, card.clientWidth - 64);
-		const visibleDays = Math.max(
-			7,
-			Math.min(30, Math.floor((availablePlotWidth + 2) / 8))
-		);
-		const points = metric.points.slice(-visibleDays);
-		const axisMaximum = getDailyWordsAxisMaximum(
-			points.map((point) => point.words),
-			metric.currentAverage
-		);
-		const changeDirection = metric.changePercentage > 0
-			? "positive"
-			: metric.changePercentage < 0 ? "negative" : "neutral";
-		const formattedChangePercentage = formatTrendPercentage(
-			metric.changePercentage
-		);
-
-		card.empty();
-		const content = card.createDiv({
-			cls: "dynamic-daily-average",
-		});
-		content.setAttribute(
-			"aria-label",
-			`Daily average words: ${metric.currentAverage.toFixed(1)}, ${formattedChangePercentage} versus the previous 30 days`
-		);
-		const header = content.createDiv({
-			cls: "dynamic-daily-average-header",
-		});
-		const heading = header.createDiv({
-			cls: "dynamic-daily-average-heading",
-		});
-		const title = heading.createDiv({
-			cls: "dynamic-daily-average-title",
-		});
-		title.createSpan({ text: "Daily average words" });
-		heading.createDiv({
-			cls: "dynamic-daily-average-subtitle",
-			text: "Based on the last 30 days",
-		});
-		const trend = header.createDiv({
-			cls: `dynamic-daily-average-trend dynamic-daily-average-trend--${changeDirection}`,
-		});
-		trend.createDiv({
-			cls: "dynamic-daily-average-change",
-			text: formattedChangePercentage,
-		});
-		trend.createDiv({
-			cls: "dynamic-daily-average-comparison",
-			text: "vs previous 30 days",
-		});
-
-		const body = content.createDiv({
-			cls: "dynamic-daily-average-body",
-		});
-		body.createDiv({
-			cls: "dynamic-daily-average-value",
-			text: metric.currentAverage.toFixed(1),
-		});
-		const graph = body.createDiv({
-			cls: "dynamic-daily-average-graph",
-		});
-		const yAxis = graph.createDiv({
-			cls: "dynamic-daily-average-y-axis",
-		});
-		for (const value of [axisMaximum, axisMaximum / 2, 0]) {
-			yAxis.createSpan({ text: formatDailyWordsAxisValue(value) });
-		}
-
-		const plot = graph.createDiv({
-			cls: "dynamic-daily-average-plot",
-		});
-		plot.style.gridTemplateColumns = `repeat(${points.length}, minmax(0, 1fr))`;
-		const averageLine = plot.createDiv({
-			cls: "dynamic-daily-average-line",
-		});
-		averageLine.style.bottom = axisMaximum > 0
-			? `${Math.min(100, (metric.currentAverage / axisMaximum) * 100)}%`
-			: "0";
-
-		for (const [index, point] of points.entries()) {
-			const pointIndex = metric.points.length - points.length + index;
-			const previousWords = pointIndex > 0
-				? metric.points[pointIndex - 1]?.words ?? 0
-				: 0;
-			const dailyChangePercentage = previousWords > 0
-				? ((point.words - previousWords) / previousWords) * 100
-				: point.words > 0 ? 100 : 0;
-			const dailyDescription = `${point.dateKey}: ${point.words} words, ${formatTrendPercentage(dailyChangePercentage)} vs previous day`;
-			const bar = plot.createDiv({
-				cls: [
-					"dynamic-daily-average-bar",
-					point.words === 0 ? "dynamic-daily-average-bar--empty" : "",
-				].filter(Boolean).join(" "),
-			});
-			bar.style.height = axisMaximum > 0
-				? `${Math.min(100, (point.words / axisMaximum) * 100)}%`
-				: "0";
-			bar.setAttribute("title", dailyDescription);
-			bar.setAttribute("aria-label", dailyDescription);
-		}
-
-		const xAxis = graph.createDiv({
-			cls: "dynamic-daily-average-x-axis",
-		});
-		xAxis.style.gridTemplateColumns = `repeat(${points.length}, minmax(0, 1fr))`;
-		const labelIndexes = new Set(
-			[0, 0.25, 0.5, 0.75, 1].map((ratio) =>
-				Math.round((points.length - 1) * ratio)
-			)
-		);
-		const dateFormatter = new Intl.DateTimeFormat("en-US", {
-			month: "short",
-			day: "numeric",
-		});
-
-		for (const [index, point] of points.entries()) {
-			const slot = xAxis.createSpan({
-				cls: "dynamic-daily-average-date-slot",
-			});
-			if (labelIndexes.has(index)) {
-				slot.createSpan({
-					cls: "dynamic-daily-average-date-label",
-					text: dateFormatter.format(parseDailyWordsDate(point.dateKey)),
-				});
-			}
-		}
-	}
-
-	private renderWritingStreak(): void {
-		const card = this.cards.streak;
-		if (!card) {
-			return;
-		}
-
-		const isWorkspace = this.containerEl.hasClass(
-			"dynamic-dashboard-container--workspace"
-		);
-		const cellGap = 2;
-		const baseCellSize = isWorkspace ? 8 : 9;
-		const horizontalCellSize = Math.floor(
-			(card.clientWidth - 48 - (52 * cellGap)) / 53
-		);
-		const verticalCellSize = Math.floor(
-			(card.clientHeight - 54 - (6 * cellGap)) / 7
-		);
-		const cellSize = isWorkspace
-			? Math.max(
-				baseCellSize,
-				Math.min(20, horizontalCellSize, verticalCellSize)
-			)
-			: baseCellSize;
-		const availableWidth = Math.max(0, card.clientWidth - 38);
-
-		card.style.setProperty(
-			"--dynamic-streak-cell-size",
-			`${cellSize}px`
-		);
-		card.style.setProperty(
-			"--dynamic-streak-cell-gap",
-			`${cellGap}px`
-		);
-		const visibleWeeks = Math.max(
-			4,
-			Math.min(53, Math.floor((availableWidth + cellGap) / (cellSize + cellGap)))
-		);
-
-		card.empty();
-
-		const header = card.createDiv({
-			cls: "dynamic-writing-streak-header",
-		});
-		header.createSpan({
-			cls: "dynamic-writing-streak-title",
-			text: "Writing streak",
-		});
-		const currentStreak = header.createSpan({
-			cls: "dynamic-writing-streak-current",
-		});
-		currentStreak.appendText("Current streak: ");
-		currentStreak.createSpan({
-			cls: "dynamic-writing-streak-current-value",
-			text: `${this.stateManager.getVaultMetricsState().streak.streakCount} days`,
-		});
-
-		const body = card.createDiv({
-			cls: "dynamic-writing-streak-body",
-		});
-		const weekdayLabels = body.createDiv({
-			cls: "dynamic-writing-streak-weekdays",
-		});
-		for (const label of ["S", "M", "T", "W", "T", "F", "S"]) {
-			weekdayLabels.createSpan({ text: label });
-		}
-
-		const chart = body.createDiv({
-			cls: "dynamic-writing-streak-chart",
-		});
-		const calendar = chart.createDiv({
-			cls: "dynamic-writing-streak-calendar",
-		});
-		const history = this.stateManager.getDailyMetricsState();
-		const dates = this.getStreakDates(visibleWeeks);
-		const today = this.getStartOfLocalDay(new Date()).getTime();
-		const oldestVisibleDate = new Date(today);
-		oldestVisibleDate.setDate(oldestVisibleDate.getDate() - 364);
-		const oldestVisibleTime = oldestVisibleDate.getTime();
-		const maximumWords = Math.max(
-			0,
-			...dates
-				.filter((date) => date.getTime() >= oldestVisibleTime && date.getTime() <= today)
-				.map((date) => history[toLocalDateKey(date)]?.words ?? 0)
-		);
-
-		for (let weekIndex = 0; weekIndex < visibleWeeks; weekIndex++) {
-			const week = calendar.createDiv({
-				cls: "dynamic-writing-streak-week",
-			});
-
-			for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
-				const date = dates[(weekIndex * 7) + dayIndex]!;
-				const dateKey = toLocalDateKey(date);
-				const words = history[dateKey]?.words ?? 0;
-				const isOutsideYear = date.getTime() < oldestVisibleTime || date.getTime() > today;
-				const level = isOutsideYear ? 0 : this.getStreakLevel(words, maximumWords);
-				const cell = week.createDiv({
-					cls: `dynamic-writing-streak-cell dynamic-writing-streak-cell--level-${level}`,
-				});
-
-				if (isOutsideYear) {
-					cell.addClass("dynamic-writing-streak-cell--future");
-				}
-
-				cell.setAttribute("title", `${dateKey}: ${words} words`);
-				cell.setAttribute("aria-label", `${dateKey}: ${words} words`);
-			}
-		}
-
-		const months = chart.createDiv({
-			cls: "dynamic-writing-streak-months",
-		});
-		const monthFormatter = new Intl.DateTimeFormat("en-US", { month: "short" });
-
-		for (let weekIndex = 0; weekIndex < visibleWeeks; weekIndex++) {
-			const weekDates = dates.slice(weekIndex * 7, (weekIndex + 1) * 7);
-			const monthStart = weekDates.find(
-				(date) => date.getDate() === 1 && date.getTime() <= today
-			);
-			const monthLabelDate = monthStart ?? (weekIndex === 0 ? weekDates[0] : undefined);
-			const slot = months.createSpan({
-				cls: "dynamic-writing-streak-month-slot",
-			});
-
-			if (monthLabelDate) {
-				slot.createSpan({
-					cls: "dynamic-writing-streak-month-label",
-					text: monthFormatter.format(monthLabelDate),
-				});
-			}
-		}
-	}
-
-	private getStreakDates(visibleWeeks: number): Date[] {
-		const today = this.getStartOfLocalDay(new Date());
-		const firstSunday = new Date(today);
-		firstSunday.setDate(today.getDate() - today.getDay() - ((visibleWeeks - 1) * 7));
-		const dates: Date[] = [];
-
-		for (let offset = 0; offset < visibleWeeks * 7; offset++) {
-			const date = new Date(firstSunday);
-			date.setDate(firstSunday.getDate() + offset);
-			dates.push(date);
-		}
-
-		return dates;
-	}
-
-	private getStreakLevel(words: number, maximumWords: number): number {
-		if (words <= 0 || maximumWords <= 0) {
-			return 0;
-		}
-
-		return Math.min(4, Math.max(1, Math.ceil((words / maximumWords) * 4)));
-	}
-
-	private getStartOfLocalDay(date: Date): Date {
-		return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-	}
-
 }
