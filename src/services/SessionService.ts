@@ -78,4 +78,11 @@ export class SessionService {
 	public getActiveMinutes(): number {
 		return Math.floor(this.accumulatedMs / 60_000);
 	}
+
+	public resetActiveTime(): void {
+		const now = Date.now();
+		this.accumulatedMs = 0;
+		this.lastTickTimestamp = now;
+		this.lastActivityTimestamp = now;
+	}
 }

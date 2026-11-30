@@ -45,6 +45,28 @@ export class VaultService {
 	}
 
 	/**
+	 * Get Markdown files created during the current local day.
+	 */
+	getFilesCreatedToday(now = new Date()): TFile[] {
+		const files = this.app.vault.getMarkdownFiles();
+		const startOfToday = new Date(
+			now.getFullYear(),
+			now.getMonth(),
+			now.getDate()
+		).getTime();
+		const endOfToday = new Date(
+			now.getFullYear(),
+			now.getMonth(),
+			now.getDate() + 1
+		).getTime() - 1;
+
+		return files.filter((file) => {
+			const ctime = file.stat.ctime;
+			return ctime >= startOfToday && ctime <= endOfToday;
+		});
+	}
+
+	/**
 	 *	Get Tfile[] Array with custom time range, using (start time, end time).
 	 *	This function use the file.stat.mtime with filter passing the entire vault.
 	 */
@@ -127,8 +149,8 @@ export class VaultService {
 	 * Calculate an estimated duration from a total word count
 	 * and a positive words-per-minute rate.
 	 */
-	estimateTime(totalWords: number, wordsPerMinute: number): ReadingTime | string {
-		if(totalWords <= 0) {
+	static estimateTime(totalWords: number, wordsPerMinute: number): ReadingTime | string {
+		if (totalWords <= 0) {
 			return "Nothing but Wind";
 		}
 
@@ -146,20 +168,36 @@ export class VaultService {
 		};
 	}
 
+	static estimateReadingTime(totalWords: number): ReadingTime | string {
+		const WORDS_PER_MINUTE_READING = 200;
+		return VaultService.estimateTime(totalWords, WORDS_PER_MINUTE_READING);
+	}
+
+	static estimateSpeakingTime(totalWords: number): ReadingTime | string {
+		const WORDS_PER_MINUTE_SPEAKING = 130;
+		return VaultService.estimateTime(totalWords, WORDS_PER_MINUTE_SPEAKING);
+	}
+
+	/**
+	 * Calculate an estimated duration from a total word count
+	 * and a positive words-per-minute rate.
+	 */
+	estimateTime(totalWords: number, wordsPerMinute: number): ReadingTime | string {
+		return VaultService.estimateTime(totalWords, wordsPerMinute);
+	}
+
 	/**
 	 * Get the estimated reading time for a total word count using 200 words per minute.
 	 */
 	getEstimatedReadingTime(totalWords: number): ReadingTime | string {
-		const WORDS_PER_MINUTE_READING = 200;
-		return this.estimateTime(totalWords, WORDS_PER_MINUTE_READING);
+		return VaultService.estimateReadingTime(totalWords);
 	}
 
 	/**
 	 * Get the estimated speaking time for a total word count using 130 words per minute.
 	 */
 	getEstimatedSpeakingTime(totalWords: number): ReadingTime | string {
-		const WORDS_PER_MINUTE_SPEAKING = 130;
-		return this.estimateTime(totalWords, WORDS_PER_MINUTE_SPEAKING);
+		return VaultService.estimateSpeakingTime(totalWords);
 	}
 
 	/**

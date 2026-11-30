@@ -1,3 +1,4 @@
+import { VaultMetrics } from "models/VaultMetrics";
 import { TimeRange } from "models/value_objects/TimeRange";
 import { DailyMapper } from "mappers/DailyMapper";
 import { TFile } from "obsidian";
@@ -10,6 +11,8 @@ import { toLocalDateKey } from "utils/DateUtils";
 export class StatProcessor {
 	private mutationQueue: Promise<void> = Promise.resolve();
 	private vaultInitialized = false;
+	private activeSessionDate: string | null = null;
+	private sessionBaseActiveMinutes = 0;
 
 	constructor(private calculator: StatsCalculator,
 				private vaultService: VaultService,
@@ -65,35 +68,112 @@ export class StatProcessor {
 	}
 
 	async startDailySession(): Promise<void> {
-		
 		const today = toLocalDateKey(new Date());
-		const dailyMetricsLoad = await this.calculator.getDailyMetrics("today");
+		const hasTrackedToday = this.stateManager.hasDailyMetricsForDate(today);
 		const currentDailyMetrics = this.stateManager.getDailyMetricsByDate(today);
+		this.activeSessionDate = today;
+		this.sessionBaseActiveMinutes = currentDailyMetrics.timeMetrics.activeMinutes;
 
+		if (hasTrackedToday) {
+			this.stateManager.emitNewDailyMetrics(today, {
+				date: today,
+				words: currentDailyMetrics.words,
+				sentences: currentDailyMetrics.sentences,
+				characters: currentDailyMetrics.characters,
+				timeMetrics: {
+					activeMinutes:
+						this.sessionBaseActiveMinutes + this.calculator.getActiveMinutes(),
+					sessions: currentDailyMetrics.timeMetrics.sessions + 1,
+				},
+			});
+			return;
+		}
+
+		const initialTodayMetrics = await this.calculator.getInitialTodayMetrics();
 		this.stateManager.emitNewDailyMetrics(today, {
 			date: today,
-			words: dailyMetricsLoad.words,
-			sentences: dailyMetricsLoad.sentences,
-			characters: dailyMetricsLoad.characters,
+			words: initialTodayMetrics.words,
+			sentences: initialTodayMetrics.sentences,
+			characters: initialTodayMetrics.characters,
 			timeMetrics: {
-				activeMinutes: dailyMetricsLoad.timeMetrics.activeMinutes,
-				sessions: currentDailyMetrics.timeMetrics.sessions + 1,
-			}
+				activeMinutes: this.calculator.getActiveMinutes(),
+				sessions: 1,
+			},
 		});
 	}
 
 	refreshActiveTime(): void {
-
 		const today = toLocalDateKey(new Date());
-		
+		const rolledOver = this.ensureActiveSessionDate(today);
 		const currentDailyMetrics = this.stateManager.getDailyMetricsByDate(today);
 
 		this.stateManager.emitNewDailyMetrics(today, {
+			date: today,
 			timeMetrics: {
-				...currentDailyMetrics.timeMetrics,
-				activeMinutes: this.calculator.getActiveMinutes(),
+				sessions: Math.max(1, currentDailyMetrics.timeMetrics.sessions),
+				activeMinutes:
+					this.sessionBaseActiveMinutes + this.calculator.getActiveMinutes(),
 			},
 		});
+
+		if (rolledOver) {
+			const totalWords = this.stateManager.getVaultMetricsState().volume.snapshot.totalWords;
+			this.stateManager.emitNewState(this.buildDerivedVaultPatch(totalWords));
+		}
+	}
+
+	private ensureActiveSessionDate(today: string): boolean {
+		if (this.activeSessionDate === null) {
+			const current = this.stateManager.getDailyMetricsByDate(today);
+			this.activeSessionDate = today;
+			this.sessionBaseActiveMinutes = current.timeMetrics.activeMinutes;
+			return false;
+		}
+
+		if (this.activeSessionDate === today) {
+			return false;
+		}
+
+		this.calculator.resetSessionActiveTime();
+		const nextDayMetrics = this.stateManager.getDailyMetricsByDate(today);
+		this.activeSessionDate = today;
+		this.sessionBaseActiveMinutes = nextDayMetrics.timeMetrics.activeMinutes;
+		return true;
+	}
+
+	private applyDailyContentDelta(
+		deltaWords: number,
+		deltaCharacters: number,
+		deltaSentences: number
+	): void {
+		if (deltaWords === 0 && deltaCharacters === 0 && deltaSentences === 0) {
+			return;
+		}
+
+		const today = toLocalDateKey(new Date());
+		this.ensureActiveSessionDate(today);
+		const currentDaily = this.stateManager.getDailyMetricsByDate(today);
+
+		this.stateManager.emitNewDailyMetrics(today, {
+			date: today,
+			words: Math.max(0, currentDaily.words + deltaWords),
+			characters: Math.max(0, currentDaily.characters + deltaCharacters),
+			sentences: Math.max(0, currentDaily.sentences + deltaSentences),
+			timeMetrics: {
+				...currentDaily.timeMetrics,
+				sessions: Math.max(1, currentDaily.timeMetrics.sessions),
+			},
+		});
+	}
+
+	private buildDerivedVaultPatch(
+		totalWords: number
+	): Pick<VaultMetrics, "estimates" | "streak" | "storageValues"> {
+		return {
+			estimates: this.calculator.getDerivedEstimatesFromTotalWords(totalWords, "all"),
+			streak: this.calculator.getStreakMetricsSync("all"),
+			storageValues: this.calculator.getStorageValuesMetricsSync("all"),
+		};
 	}
 
 	async snapshotLoad(range: TimeRange) {
@@ -122,28 +202,34 @@ export class StatProcessor {
 
 		if (previousFileMetrics === undefined) {
 			await this.volumesLoad("all");
+			await this.estimatesLoad("all");
 			return;
 		}
 
 		const currentVolume = this.stateManager.getVaultMetricsState().volume;
 		const previousOrphanCount = previousFileMetrics.isOrphanFile ? 1 : 0;
 		const updatedOrphanCount = updatedFileMetrics.isOrphanFile ? 1 : 0;
+		const deltaWords = updatedFileMetrics.words - previousFileMetrics.words;
+		const deltaCharacters =
+			updatedFileMetrics.characters - previousFileMetrics.characters;
+		const deltaSentences =
+			updatedFileMetrics.sentences - previousFileMetrics.sentences;
 
 		const totalWords = Math.max(0,
-			currentVolume.snapshot.totalWords + updatedFileMetrics.words - previousFileMetrics.words
+			currentVolume.snapshot.totalWords + deltaWords
 		);
+
+		this.applyDailyContentDelta(deltaWords, deltaCharacters, deltaSentences);
 
 		this.stateManager.emitNewState({
 			volume: {
 				...currentVolume,
 				snapshot: {
 					totalCharacters: Math.max(0, currentVolume.snapshot.totalCharacters
-							+ updatedFileMetrics.characters
-							- previousFileMetrics.characters),
+							+ deltaCharacters),
 					totalWords,
 					totalSentences: Math.max(0, currentVolume.snapshot.totalSentences
-							+ updatedFileMetrics.sentences
-							- previousFileMetrics.sentences),
+							+ deltaSentences),
 				},
 
 				totalOrphansFiles: Math.max(0, currentVolume.totalOrphansFiles
@@ -155,7 +241,8 @@ export class StatProcessor {
 				averageWordsPerFile: currentVolume.totalMarkdownFiles > 0
 						? totalWords / currentVolume.totalMarkdownFiles
 						: 0,
-			}
+			},
+			...this.buildDerivedVaultPatch(totalWords),
 		});
 	}
 
@@ -217,6 +304,12 @@ export class StatProcessor {
 			const totalWords = currentVolume.snapshot.totalWords + fileMetrics.words;
 			const totalMarkdownFiles = currentVolume.totalMarkdownFiles + 1;
 
+			this.applyDailyContentDelta(
+				fileMetrics.words,
+				fileMetrics.characters,
+				fileMetrics.sentences
+			);
+
 			this.stateManager.emitNewState({
 				volume: {
 					...currentVolume,
@@ -231,7 +324,8 @@ export class StatProcessor {
 					totalOrphansFiles: currentVolume.totalOrphansFiles + (fileMetrics.isOrphanFile ? 1 : 0),
 					totalVaultSize: currentVolume.totalVaultSize + fileMetrics.fileSize,
 					averageWordsPerFile: totalWords / totalMarkdownFiles,
-				}
+				},
+				...this.buildDerivedVaultPatch(totalWords),
 			});
 		});
 	}
@@ -247,12 +341,25 @@ export class StatProcessor {
 
 			if (cachedFileMetrics === undefined) {
 				await this.volumesLoad("all");
+				await this.estimatesLoad("all");
 				return;
 			}
 
 			const currentVolume = this.stateManager.getVaultMetricsState().volume;
 			const totalWords = Math.max(0, currentVolume.snapshot.totalWords - cachedFileMetrics.words);
 			const totalMarkdownFiles = Math.max(0, currentVolume.totalMarkdownFiles - 1);
+
+			const today = toLocalDateKey(new Date());
+			const createdDate = file.stat.ctime > 0
+				? toLocalDateKey(new Date(file.stat.ctime))
+				: null;
+			if (createdDate === today) {
+				this.applyDailyContentDelta(
+					-cachedFileMetrics.words,
+					-cachedFileMetrics.characters,
+					-cachedFileMetrics.sentences
+				);
+			}
 
 			this.stateManager.emitNewState({
 				volume: {
@@ -268,7 +375,8 @@ export class StatProcessor {
 					totalOrphansFiles: Math.max(0, currentVolume.totalOrphansFiles - (cachedFileMetrics.isOrphanFile ? 1 : 0)),
 					totalVaultSize: Math.max(0, currentVolume.totalVaultSize - cachedFileMetrics.fileSize),
 					averageWordsPerFile: totalMarkdownFiles > 0 ? totalWords / totalMarkdownFiles : 0,
-				}
+				},
+				...this.buildDerivedVaultPatch(totalWords),
 			});
 		});
 	}

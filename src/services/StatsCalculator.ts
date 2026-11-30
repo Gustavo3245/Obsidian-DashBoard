@@ -19,6 +19,10 @@ export class StatsCalculator {
 	getActiveMinutes(): number {
 		return this.sessionService.getActiveMinutes();
 	}
+
+	resetSessionActiveTime(): void {
+		this.sessionService.resetActiveTime();
+	}
 	 
 	async getFileMetrics(file: TFile): Promise<FileMetrics> {
 		const contentMetrics = await this.vaultService.getFileContentMetrics(file);
@@ -39,7 +43,7 @@ export class StatsCalculator {
 		const snapshotValues = await this.getSnapshot(range);
 
 		return {
-			date: new Date().toLocaleDateString('pt-BR'),
+			date: toLocalDateKey(new Date()),
 			words: snapshotValues.totalWords,
 			characters: snapshotValues.totalCharacters,
 			sentences: snapshotValues.totalSentences,
@@ -48,6 +52,28 @@ export class StatsCalculator {
 				sessions: 1
 			}
 		}
+	}
+
+	/**
+	 * Seed today's initial content totals only from Markdown files created today,
+	 * avoiding duplicating archival notes that were modified before plugin startup.
+	 */
+	async getInitialTodayMetrics(): Promise<DailyMetrics> {
+		const createdToday = this.vaultService.getFilesCreatedToday();
+		const filesMetrics = await Promise.all(
+			createdToday.map((file) => this.vaultService.getFileContentMetrics(file))
+		);
+
+		return {
+			date: toLocalDateKey(new Date()),
+			words: filesMetrics.reduce((total, file) => total + file.words, 0),
+			characters: filesMetrics.reduce((total, file) => total + file.characters, 0),
+			sentences: filesMetrics.reduce((total, file) => total + file.sentences, 0),
+			timeMetrics: {
+				activeMinutes: this.sessionService.getActiveMinutes(),
+				sessions: 1,
+			},
+		};
 	}
 
 	/**
@@ -186,22 +212,26 @@ export class StatsCalculator {
 		};
 	}
 
-	async getEstimatesMetric(range: TimeRange): Promise<VaultMetrics['estimates']> {
-		const relevantFiles = this.vaultService.getFilesByRange(range);
+	getDerivedEstimatesFromTotalWords(
+		totalWords: number,
+		range: TimeRange = "all"
+	): VaultMetrics["estimates"] {
 		const dailyMetrics = this.vaultService.getDailyMetricsByRange(
 			range,
 			this.stateManager.getDailyMetricsState()
 		);
 
-		const totalWords = await this.vaultService.getTotalWords(relevantFiles);
-		const estimatedReading = this.vaultService.getEstimatedReadingTime(totalWords);
-		const estimatedSpeaking = this.vaultService.getEstimatedSpeakingTime(totalWords);
-
 		return {
-			estimatedReadingTime: estimatedReading,
-			estimatedSpeakingTime: estimatedSpeaking,
-			dailyAverageWords: this.vaultService.calculateDailyAverageWords(dailyMetrics)
-		}
+			estimatedReadingTime: this.vaultService.getEstimatedReadingTime(totalWords),
+			estimatedSpeakingTime: this.vaultService.getEstimatedSpeakingTime(totalWords),
+			dailyAverageWords: this.vaultService.calculateDailyAverageWords(dailyMetrics),
+		};
+	}
+
+	async getEstimatesMetric(range: TimeRange): Promise<VaultMetrics['estimates']> {
+		const relevantFiles = this.vaultService.getFilesByRange(range);
+		const totalWords = await this.vaultService.getTotalWords(relevantFiles);
+		return this.getDerivedEstimatesFromTotalWords(totalWords, range);
 	}
 
 	async getAppearsMetrics(range: TimeRange): Promise<VaultMetrics['appears']> {
@@ -218,7 +248,7 @@ export class StatsCalculator {
 		}
 	}
 
-	async getStreakMetrics(range: TimeRange): Promise<VaultMetrics['streak']> {
+	getStreakMetricsSync(range: TimeRange = "all"): VaultMetrics["streak"] {
 		const activeDates = this.vaultService.getActiveDates(
 			range,
 			this.stateManager.getDailyMetricsState()
@@ -227,10 +257,14 @@ export class StatsCalculator {
 		return {
 			streakCount: this.vaultService.calculateStreakCount(activeDates),
 			longestStreak: this.vaultService.calculateLongestStreak(activeDates)
-		}
+		};
 	}
 
-	async storageValuesMetrics(range: TimeRange): Promise<VaultMetrics['storageValues']> {
+	async getStreakMetrics(range: TimeRange): Promise<VaultMetrics['streak']> {
+		return this.getStreakMetricsSync(range);
+	}
+
+	getStorageValuesMetricsSync(range: TimeRange = "all"): VaultMetrics["storageValues"] {
 		const dailyMetrics = this.vaultService.getDailyMetricsByRange(
 			range,
 			this.stateManager.getDailyMetricsState()
@@ -240,7 +274,11 @@ export class StatsCalculator {
 			mostActiveDay: this.vaultService.calculateMostActiveDay(dailyMetrics),
 			mostActiveWeek: this.vaultService.calculateMostActiveWeek(dailyMetrics),
 			mostActiveMonth: this.vaultService.calculateMostActiveMonth(dailyMetrics)
-		}
+		};
+	}
+
+	async storageValuesMetrics(range: TimeRange): Promise<VaultMetrics['storageValues']> {
+		return this.getStorageValuesMetricsSync(range);
 	}
 
 }

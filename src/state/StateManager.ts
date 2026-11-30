@@ -83,6 +83,10 @@ export class StateManager {
 		return this.dailyMetricsHistory;
 	}
 
+	public hasDailyMetricsForDate(date: string): boolean {
+		return this.dailyMetricsHistory[date] !== undefined;
+	}
+
 	public getDailyMetricsByDate(date: string): DailyMetrics {
 		return this.dailyMetricsHistory[date] ?? DailyMapper.getEmptyDailyMetrics();
 	}
