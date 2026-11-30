@@ -91,7 +91,7 @@ Ao carregar o plugin, `DashboardPlugin.onload()`:
 6. aguarda `Workspace.onLayoutReady()` para não interpretar os eventos `create` da carga inicial como novos arquivos;
 7. registra listeners, inicia o rastreamento de sessão e a atualização periódica do tempo ativo;
 8. em segundo plano, preenche e persiste datas ausentes dos 30 dias anteriores pela data de modificação ou, como fallback, pela criação dos arquivos, sem substituir valores diários existentes;
-9. registra a sessão diária atual usando somente arquivos modificados hoje, executa `statsProcessor.vaultLoad("all")` e força a persistência do resultado.
+9. registra a sessão diária atual preservando valores e minutos ativos já rastreados para hoje (ou semeando um novo dia somente com arquivos criados hoje), executa `statsProcessor.vaultLoad("all")` e força a persistência do resultado.
 
 `vaultLoad("all")`:
 
@@ -165,11 +165,12 @@ Essas definições são inconsistentes em alguns pontos (especialmente palavras 
 
 Depois de `Workspace.onLayoutReady()`, `VaultEventListener.init()` usa `plugin.registerEvent()` para garantir limpeza automática e para ignorar os eventos `create` emitidos pelo carregamento inicial do Vault:
 
-- `workspace.quick-preview`: marca atividade e atualiza palavras/caracteres no cache do arquivo;
-- `vault.modify`: aplica o delta de Markdown ou reconcilia o tamanho de anexos;
+- `workspace.quick-preview`: marca atividade e, com debounce de 150ms, atualiza palavras/caracteres/sentenças no cache de preview para projeção ao vivo na UI sem alterar o estado persistido;
+- `vault.modify`: aplica o delta serializado de Markdown (atualizando cache antes de emitir `volume`, `estimates`, `dailyHistory[today]`, `streak` e `storageValues`) ou reconcilia o tamanho de anexos;
 - `vault.create`: processa Markdown, anexo ou pasta criada;
 - `vault.delete`: processa Markdown, anexo ou pasta removida;
-- `vault.rename`: move a entrada de cache de Markdown e reconcilia pastas.
+- `vault.rename`: move a entrada de cache de Markdown, notifica a view e reconcilia pastas;
+- `dispose()`: limpa timers pendentes de debounce (`metadataChangedTimer` e `previewTimer`) no `onunload()`.
 
 Ao adicionar listeners, sempre use `registerEvent`, `registerDomEvent` ou outra API de registro do `Plugin`. Operações frequentes como `modify` devem usar debounce/throttle ou cálculo incremental confiável.
 
@@ -253,7 +254,8 @@ Ao adicionar listeners, sempre use `registerEvent`, `registerDomEvent` ou outra 
 
 ### Estado, dados e conversão
 
-- `src/state/StateManager.ts`: fonte de verdade em memória, cache por caminho e persistência com debounce.
+- `src/state/StateManager.ts`: fonte de verdade em memória, cache por caminho (base + preview), getters projetados ao vivo (`getLiveVaultMetricsState`, `getLiveDailyMetricsState`, `getLiveFilesStats`) e persistência com debounce.
+- `src/state/LiveMetricsProjector.ts`: projeção pura e não destrutiva dos deltas de `quick-preview` sobre `VaultMetrics`, `dailyHistory[today]` e `FileMetrics` sem disparar gravação em disco.
 - `src/utils/Logger.ts`: logger estruturado para lifecycle, eventos e emissões de estado; não deve registrar conteúdo de notas.
 - `src/datas/VaultMetricData.ts`: `StorageData` e valores persistidos padrão; reutiliza `VaultMapper.getEmptyVaultMetrics()` como fonte única do snapshot vazio.
 - `src/mappers/VaultMapper.ts`: objeto vazio e merge seguro de grupos de `VaultMetrics`.
@@ -291,17 +293,19 @@ No estado atual, `npm run build` e `npm run lint` passam. Preserve esse baseline
 ### Estado e atualização incremental
 
 - o carregamento aceita a chave atual `vaultMetrics` e a chave legada `vaultMetricData`;
-- modificações Markdown usam a diferença entre cache anterior e métricas novas;
+- modificações, criações, exclusões e renomeações de Markdown são serializadas em fila (`mutationQueue`) e só aplicam deltas incrementais após a carga inicial popular o cache, atualizando `fileStatsCacheState` antes de emitir estado;
+- edições, criações e exclusões de Markdown atualizam incrementalmente `volume`, `estimates`, `dailyHistory[today]`, `streak` e `storageValues`;
 - criação, exclusão, modificação de anexos, pastas e rename possuem tratamento;
-- o cache de preview é separado do cache-base usado nos deltas;
-- `StateManager.flushPendingSave()` é chamado no unload;
+- o cache de preview é separado do cache-base usado nos deltas, projetado ao vivo para a view via `LiveMetricsProjector` e limpo automaticamente ao confirmar `setFileCache`;
+- `activeMinutes` acumula entre múltiplas sessões no mesmo dia e reinicia o acumulador na virada de meia-noite;
+- `StateManager.flushPendingSave()` e `VaultEventListener.dispose()` são chamados no unload;
 - datas persistidas usam chave ISO (`YYYY-MM-DD`).
 
 ### Cálculos
 
-- streak, maior streak, média diária e dias/semanas/meses mais ativos são calculados a partir do histórico diário persistido.
+- streak, maior streak, média diária e dias/semanas/meses mais ativos são calculados a partir do histórico diário persistido e atualizados incrementalmente nas mutações de conteúdo.
 - leituras repetidas de todos os arquivos tornam o bootstrap pesado.
-- grupos de métricas como tags, estimativas e pasta mais ativa são recalculados na carga completa, não incrementalmente em todos os eventos.
+- grupos de métricas como tags e pasta mais ativa são recalculados na carga completa ou por eventos do `metadataCache`.
 
 ### Metadados e release
 
