@@ -95,12 +95,12 @@ Ao carregar o plugin, `DashboardPlugin.onload()`:
 
 `vaultLoad("all")`:
 
-1. calcula e armazena `FileMetrics` de cada Markdown no cache em memória;
-2. calcula em paralelo os grupos `volume`, `estimates`, `appears`, `streak` e `storageValues`;
+1. calcula e armazena `FileMetrics` de cada nota Markdown (excluindo `.excalidraw.md`) no cache em memória em uma única passagem de leitura;
+2. deriva `volume` e `estimates` em memória a partir dos `FileMetrics` recém-calculados e carrega `appears`, `streak` e `storageValues` em paralelo;
 3. publica cada grupo assim que seu cálculo termina, sem impedir os demais quando um deles falha;
 4. como a sessão diária já foi registrada, os cálculos históricos incluem o dia atual.
 
-Essa varredura lê o conteúdo dos arquivos várias vezes. Trate alterações nessa etapa como sensíveis a desempenho, principalmente em Vaults grandes e dispositivos móveis.
+Mesmo com leitura única por arquivo, trate alterações nessa etapa como sensíveis a desempenho em Vaults grandes.
 
 ## Estado e persistência
 
@@ -144,17 +144,20 @@ As definições abaixo descrevem o código existente, não necessariamente a def
 - intervalo `quarter`: últimos 90 dias contando hoje;
 - intervalo `semester`: últimos 180 dias contando hoje;
 - intervalo `year`: últimos 365 dias contando hoje;
-- intervalo `all`: todos os Markdown;
+- intervalo `all`: todas as notas Markdown de texto (excluindo desenhos `.excalidraw.md`, tratados como anexos);
 - palavras, caracteres e sentenças usam `ContentAnalyzer`, tanto no snapshot quanto no cache e preview;
-- o frontmatter inicial é removido antes da análise;
-- caracteres: conteúdo sem espaços;
+- BOM UTF-8, frontmatter inicial (inclusive vazio `---\n---`), comentários (`%%...%%`, `<!--...-->`), embeds de imagem, URLs puras e marcações estruturais de Markdown são removidos antes da análise, preservando rótulos visíveis de links e aliases de wikilinks;
+- caracteres: conteúdo normalizado sem espaços;
 - palavras: grupos Unicode de letras/números, aceitando conectores internos comuns;
 - sentenças: segmentos separados por pontuação final ou quebra de linha;
 - leitura estimada: 200 palavras por minuto;
 - fala estimada: 130 palavras por minuto;
-- anexo: qualquer arquivo que não seja Markdown;
-- arquivo órfão: sem tags, links de saída e backlinks resolvidos;
-- pasta mais ativa: caminho da pasta com mais arquivos Markdown diretos dentro do intervalo solicitado;
+- média diária (`dailyAverageWords`): média móvel de 30 dias (ou da janela do intervalo limitado) considerando dias sem escrita como zero, alinhada entre estado persistido e gráfico da UI;
+- sequência de escrita (`Writing streak`): contabiliza apenas dias com conteúdo escrito (`words > 0`, `characters > 0` ou `sentences > 0`), mantendo alinhamento com o heatmap;
+- tags (`mostAppearsTag`, `mostAppearsTagInFrontMatter`, `minorAppearsTag`, `totalUniqueTags`): agregação case-insensitive unificada em `MetadataAnalyzer` com suporte a `frontmatter.tags` e `frontmatter.tag`; `minorAppearsTag` avalia conteúdo + frontmatter;
+- anexo: qualquer arquivo que não seja nota Markdown de texto (incluindo `.excalidraw.md` e `.canvas`);
+- arquivo órfão: sem tags (`tags`/`tag` no frontmatter ou inline), links de saída e backlinks resolvidos; reconciliado em memória em `refreshMetadataMetrics()`;
+- pasta mais ativa: caminho da pasta com mais notas Markdown diretas dentro do intervalo solicitado, atualizada também em eventos debounced de `create`, `delete` e `rename`;
 - `totalVaultSize`: soma de `file.stat.size` de todos os arquivos, armazenada e retornada em bytes; qualquer conversão para KB, MB ou GB pertence à camada de apresentação;
 - tempo ocioso pretendido: 5 minutos;
 - heartbeat da sessão: 10 segundos.
@@ -303,9 +306,9 @@ No estado atual, `npm run build` e `npm run lint` passam. Preserve esse baseline
 
 ### Cálculos
 
-- streak, maior streak, média diária e dias/semanas/meses mais ativos são calculados a partir do histórico diário persistido e atualizados incrementalmente nas mutações de conteúdo.
-- leituras repetidas de todos os arquivos tornam o bootstrap pesado.
-- grupos de métricas como tags e pasta mais ativa são recalculados na carga completa ou por eventos do `metadataCache`.
+- streak, maior streak, média diária (janela móvel de 30 dias alinhada com a UI) e dias/semanas/meses mais ativos são calculados a partir do histórico diário persistido e atualizados incrementalmente nas mutações de conteúdo.
+- `vaultLoad` lê cada nota Markdown uma única vez para popular o cache e derivar `volume` e `estimates` em memória.
+- tags, pasta mais ativa e contagem de órfãos são reconciliados via `refreshMetadataMetrics()` em eventos debounced de `metadataCache`, `create`, `delete` e `rename`.
 
 ### Metadados e release
 
