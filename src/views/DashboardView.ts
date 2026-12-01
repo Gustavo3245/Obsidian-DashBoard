@@ -1,9 +1,11 @@
 import {
 	ItemView,
+	TFile,
 	WorkspaceItem,
 	WorkspaceLeaf,
 	WorkspaceSidedock,
 } from "obsidian";
+import { VaultService } from "services/VaultService";
 import { StateManager } from "state/StateManager";
 import { renderDailyAverageWordsCard } from "views/components/DailyAverageWordsCard";
 import { renderDashboardOverviewHeader } from "views/components/DashboardOverviewHeader";
@@ -91,7 +93,7 @@ export class DashboardView extends ItemView {
 		const files = this.app.vault.getFiles();
 		this.withCard("file-types", (card) => renderFileTypesCard(card, files));
 		this.withCard("recent-activity", (card) =>
-			renderRecentActivityCard(card, this.app.vault.getMarkdownFiles())
+			renderRecentActivityCard(card, this.getMarkdownNotes())
 		);
 		this.withCard("top-folders", (card) => renderTopFoldersCard(card, files));
 	}
@@ -122,7 +124,7 @@ export class DashboardView extends ItemView {
 			renderVaultInsightsCard(
 				card,
 				vaultMetrics.appears.mostActiveFolder,
-				this.app.vault.getMarkdownFiles()
+				this.getMarkdownNotes()
 			)
 		);
 		this.withCard("top-notes", (card) =>
@@ -264,7 +266,7 @@ export class DashboardView extends ItemView {
 		}
 		this.presentationRefreshTimer = window.setTimeout(() => {
 			this.presentationRefreshTimer = null;
-			const markdownFiles = this.app.vault.getMarkdownFiles();
+			const markdownFiles = this.getMarkdownNotes();
 			this.withCard("recent-activity", (card) =>
 				renderRecentActivityCard(card, markdownFiles)
 			);
@@ -279,5 +281,11 @@ export class DashboardView extends ItemView {
 				renderTopNotesCard(card, this.stateManager.getLiveFilesStats())
 			);
 		}, 150);
+	}
+
+	private getMarkdownNotes(): TFile[] {
+		return this.app.vault
+			.getMarkdownFiles()
+			.filter((file) => VaultService.isMarkdownNote(file));
 	}
 }

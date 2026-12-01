@@ -448,7 +448,7 @@ export class StatProcessor {
 	}
 
 	async processRenamedFile(file: TFile, oldPath: string): Promise<void> {
-		if (file.extension !== "md") {
+		if (!VaultService.isMarkdownNote(file)) {
 			return;
 		}
 

@@ -20,6 +20,29 @@ export class VaultService {
 	}
 
 	/**
+	 * Check whether a file is an Excalidraw drawing stored as `.excalidraw.md`.
+	 */
+	static isExcalidrawFile(file: TFile): boolean {
+		return file.name.toLowerCase().endsWith(".excalidraw.md");
+	}
+
+	/**
+	 * Check whether a file is a regular Markdown text note (excluding Excalidraw drawings).
+	 */
+	static isMarkdownNote(file: TFile): boolean {
+		return file.extension.toLowerCase() === "md" && !VaultService.isExcalidrawFile(file);
+	}
+
+	/**
+	 * Return all regular Markdown text notes in the vault, excluding `.excalidraw.md` drawings.
+	 */
+	getMarkdownNotes(): TFile[] {
+		return this.app.vault
+			.getMarkdownFiles()
+			.filter((file) => VaultService.isMarkdownNote(file));
+	}
+
+	/**
 	 * Get Markdown files modified during a predefined rolling range.
 	 * Bounded ranges start at the beginning of the oldest included local day,
 	 * end at the end of the current local day,
@@ -27,7 +50,7 @@ export class VaultService {
 	 * Range names and day counts are defined centrally by RANGE_DAYS.
 	 */
 	getFilesByRange(range: TimeRange): TFile[] {
-		const files = this.app.vault.getMarkdownFiles();
+		const files = this.getMarkdownNotes();
 
 		if(range === 'all') return files;
 
@@ -48,7 +71,7 @@ export class VaultService {
 	 * Get Markdown files created during the current local day.
 	 */
 	getFilesCreatedToday(now = new Date()): TFile[] {
-		const files = this.app.vault.getMarkdownFiles();
+		const files = this.getMarkdownNotes();
 		const startOfToday = new Date(
 			now.getFullYear(),
 			now.getMonth(),
@@ -71,7 +94,7 @@ export class VaultService {
 	 *	This function use the file.stat.mtime with filter passing the entire vault.
 	 */
 	getFilesByCustomRange(start: Date, end: Date = new Date()): TFile[] {
-		const files = this.app.vault.getMarkdownFiles();
+		const files = this.getMarkdownNotes();
 
 		const startTime = start.getTime();
 		const endTime = end.getTime();
@@ -207,10 +230,10 @@ export class VaultService {
 	}
 
 	/**
-	 * Get the total number of Markdown files inside the vault.
+	 * Get the total number of regular Markdown notes inside the vault.
 	 */
 	getTotalMarkdownFiles(): number {
-		return this.app.vault.getMarkdownFiles().length;
+		return this.getMarkdownNotes().length;
 	}
 
 	/**
@@ -241,7 +264,8 @@ export class VaultService {
 				const file = this.app.vault.getAbstractFileByPath(path);
 				
 				return file instanceof TFile
-					&& file.extension === "md" && relevantPaths.has(path);
+					&& VaultService.isMarkdownNote(file)
+					&& relevantPaths.has(path);
 			});
 
 		if(markdownFilePaths.length === 0) {
@@ -252,19 +276,17 @@ export class VaultService {
 	}
 
 	/**
-	 * get the count of attachments inside the vault
-	 * a attachments its considered a file which is not a Markdown file.
+	 * Get the count of non-Markdown-note files (attachments, canvas, Excalidraw) inside the vault.
 	 */
 	getTotalAttachments(): number {
-		const files = this.app.vault.getFiles();
-		const markdownFiles = this.app.vault.getMarkdownFiles()
+		const totalFiles = this.app.vault.getFiles().length;
+		const markdownNotes = this.getTotalMarkdownFiles();
 
-		if(files.length == 0) {
+		if (totalFiles === 0) {
 			return 0;
 		}
 
-		const attachments = (files.length - markdownFiles.length);
-		return attachments;
+		return Math.max(0, totalFiles - markdownNotes);
 	}
 
 

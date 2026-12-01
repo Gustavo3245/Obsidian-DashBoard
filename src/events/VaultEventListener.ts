@@ -2,6 +2,7 @@ import { TAbstractFile, TFile, TFolder } from "obsidian";
 import DashboardPlugin from "../main";
 import { StatProcessor } from "orchestrators/StatsProcessor";
 import { SessionService } from "services/SessionService";
+import { VaultService } from "services/VaultService";
 import { Logger } from "utils/Logger";
 
 export class VaultEventListener {
@@ -171,7 +172,7 @@ export class VaultEventListener {
 	 */
 	private async handleAbstractFileModification(AbstractFile: TAbstractFile) {
 
-		if (AbstractFile instanceof TFile && AbstractFile.extension === 'md') {
+		if (AbstractFile instanceof TFile && VaultService.isMarkdownNote(AbstractFile)) {
 			await this.processor.updateSnapshotLoad(AbstractFile);
 		} else if (AbstractFile instanceof TFile) {
 			this.processor.processModifiedAttachment();
@@ -186,7 +187,7 @@ export class VaultEventListener {
 	 */
 	private async handleAbstractFileCreation(AbstractFile: TAbstractFile) {
 
-		if (AbstractFile instanceof TFile && AbstractFile.extension === 'md') {
+		if (AbstractFile instanceof TFile && VaultService.isMarkdownNote(AbstractFile)) {
 			await this.processor.processNewMarkdownFile(AbstractFile);
 		}
 
@@ -207,7 +208,7 @@ export class VaultEventListener {
 	 */
 	private async handleAbstractFileDeletion(AbstractFile: TAbstractFile) {
 
-		if (AbstractFile instanceof TFile && AbstractFile.extension === 'md') {
+		if (AbstractFile instanceof TFile && VaultService.isMarkdownNote(AbstractFile)) {
 			await this.processor.processDeletedMarkdownFile(AbstractFile);
 		}
 
@@ -226,7 +227,7 @@ export class VaultEventListener {
 	 * preview cache without replacing confirmed metrics used for deltas.
 	 */
 	private handlePreviewAbsctractFile(AbstractFile: TAbstractFile, data: string): void {
-		if (!(AbstractFile instanceof TFile) || AbstractFile.extension !== 'md') {
+		if (!(AbstractFile instanceof TFile) || !VaultService.isMarkdownNote(AbstractFile)) {
 			return;
 		}
 
@@ -279,7 +280,7 @@ export class VaultEventListener {
 	 */
 	private async handleDeletedMetadata(file: TFile) {
 
-		if (file.extension !== "md") {
+		if (!VaultService.isMarkdownNote(file)) {
 			return;
 		}
 
@@ -292,7 +293,7 @@ export class VaultEventListener {
 	 */
 	private handleChangedMetadata(file: TFile): void {
 
-		if (file.extension !== "md") {
+		if (!VaultService.isMarkdownNote(file)) {
 			return;
 		}
 
