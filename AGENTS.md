@@ -314,7 +314,7 @@ No estado atual, `npm run build` e `npm run lint` passam. Preserve esse baseline
 
 - o ID definitivo atual é `dynamic-dashboard`; a pasta local de desenvolvimento ainda se chama `obsidian-sample-plugin`;
 - `README.md` e `styles.css` ainda carregam conteúdo do sample;
-- `package.json`, `manifest.json` e `versions.json` estão alinhados em `1.0.3`, com Obsidian mínimo `1.7.2` (mantendo o registro histórico `1.0.0`: `1.6.6` em `versions.json`).
+- `package.json`, `manifest.json` e `versions.json` estão alinhados em `1.1.0`, com Obsidian mínimo `1.7.2` (mantendo o registro histórico `1.0.0`: `1.6.6` em `versions.json`).
 - preserve o ID definitivo depois do primeiro release e use SemVer sem prefixo `v`.
 
 ## Regras para alterações futuras

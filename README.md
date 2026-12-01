@@ -66,7 +66,7 @@ Dynamic Dashboard adapts its cards and insights to the available sidebar space.
 
 ## Installation
 
-> Dynamic Dashboard requires **Obsidian Desktop 1.6.6 or later**. Mobile is not supported.
+> Dynamic Dashboard requires **Obsidian Desktop 1.7.2 or later**. Mobile is not supported.
 
 ### Community Plugins
 

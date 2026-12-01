@@ -1,6 +1,6 @@
 {
 	"name": "dynamic-dashboard",
-	"version": "1.0.3",
+	"version": "1.1.0",
 	"description": "Dynamic metrics and insights for Obsidian vaults.",
 	"main": "main.js",
 	"type": "module",
