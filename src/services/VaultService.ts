@@ -1,4 +1,4 @@
-import { App, getAllTags, TFile} from "obsidian";
+import { App, TFile } from "obsidian";
 import { tagType } from "models/value_objects/TagType";
 import { ReadingTime } from "models/value_objects/ReadingTime";
 import { RANGE_DAYS, TimeRange } from "models/value_objects/TimeRange";
@@ -113,36 +113,11 @@ export class VaultService {
 
 	/**
 	 * Return a type tag with the name and count of the most used tag.
-	 * this calculation uses all tag appearances in the entire vault (content and FrontMatter).
+	 * This calculation uses all tag appearances in the entire vault (content and frontmatter),
+	 * aggregated case-insensitively.
 	 */
 	getMostAppearsTagInAllContent(files: TFile[]): tagType | string {
-		const tagCount: Record<string, number> = {};
-
-		for (const file of files) {
-			const cache = this.app.metadataCache.getFileCache(file);
-			const fileTags = cache ? getAllTags(cache): null;
-
-			fileTags?.forEach(tag => {
-				const normalized = tag.startsWith('#') ? tag : `#${tag}`;
-				tagCount[normalized] = (tagCount[normalized] || 0) + 1;
-			});
-			
-		}
-
-		let mostAppearsTag: tagType | null = null;
-		for (const name of Object.keys(tagCount)) {
-			const count = tagCount[name];
-			if (count === undefined || (mostAppearsTag !== null
-				&& (count < mostAppearsTag.count
-					|| (count === mostAppearsTag.count
-						&& name.localeCompare(mostAppearsTag.name) >= 0)))) {
-				continue;
-			}
-
-			mostAppearsTag = { name, count };
-		}
-
-		return mostAppearsTag ?? "Nothing but Wind";
+		return this.metadataAnalyzer.getMostAppearsTagInAllContent(files);
 	}
 
 	/**

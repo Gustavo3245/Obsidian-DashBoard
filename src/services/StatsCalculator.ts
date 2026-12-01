@@ -240,7 +240,7 @@ export class StatsCalculator {
 		return {
 			mostAppearsTag: this.vaultService.getMostAppearsTagInAllContent(relevantFiles),
 			mostAppearsTagInFrontMatter: this.metadataAnalyzer.getMostAppearsTagInFrontMatter(relevantFiles),
-			minorAppearsTag: this.metadataAnalyzer.getMinorAppearsTagInFrontMatter(relevantFiles),
+			minorAppearsTag: this.metadataAnalyzer.getMinorAppearsTagInAllContent(relevantFiles),
 			totalUniqueTags: this.metadataAnalyzer.getTotalUniqueTags(relevantFiles),
 			mostActiveFolder: this.vaultService.mostActiveFolder(relevantFiles),
 			lastModifiedFile: this.vaultService.getLastModifiedMarkDownFile(relevantFiles),
