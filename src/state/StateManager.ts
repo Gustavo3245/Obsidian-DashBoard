@@ -72,6 +72,13 @@ export class StateManager {
 		this.filePreviewCacheState.delete(path);
 	}
 
+	public updateCachedOrphanStatus(path: string, isOrphanFile: boolean): void {
+		const cached = this.fileStatsCacheState.get(path);
+		if (cached !== undefined && cached.isOrphanFile !== isOrphanFile) {
+			this.fileStatsCacheState.set(path, { ...cached, isOrphanFile });
+		}
+	}
+
 	public removeFileCache(path: string) {
 		this.fileStatsCacheState.delete(path);
 		this.filePreviewCacheState.delete(path);

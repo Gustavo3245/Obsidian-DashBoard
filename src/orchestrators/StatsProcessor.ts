@@ -479,10 +479,37 @@ export class StatProcessor {
 
 	/**
 	 * Recalculate and emit metrics derived from the current metadata cache
-	 * for Markdown files inside the selected range.
+	 * (tags, active folder, recent files, and orphan counts) for Markdown files
+	 * inside the selected range.
 	 */
-	async refreshMetadataMetrics(range: TimeRange) {
-		await this.appearsLoad(range);
+	async refreshMetadataMetrics(range: TimeRange): Promise<void> {
+		await this.enqueueMutation(async () => {
+			if (!this.vaultInitialized) {
+				return;
+			}
+
+			const relevantFiles = this.vaultService.getFilesByRange(range);
+			let totalOrphansFiles = 0;
+
+			for (const file of relevantFiles) {
+				const isOrphan = this.vaultService.isOrphanFile(file);
+				if (isOrphan) {
+					totalOrphansFiles++;
+				}
+				this.stateManager.updateCachedOrphanStatus(file.path, isOrphan);
+			}
+
+			const currentVolume = this.stateManager.getVaultMetricsState().volume;
+			const appearsMetrics = await this.calculator.getAppearsMetrics(range);
+
+			this.stateManager.emitNewState({
+				volume: {
+					...currentVolume,
+					totalOrphansFiles,
+				},
+				appears: appearsMetrics,
+			});
+		});
 	}
 
 	async vaultLoad(range: TimeRange) {
@@ -493,18 +520,29 @@ export class StatProcessor {
 				this.stateManager.clearFileCache();
 			}
 
-			await Promise.all(files.map(async (file) => {
+			const filesStats = await Promise.all(files.map(async (file) => {
 				const stats = await this.calculator.getFileMetrics(file);
 				this.stateManager.setFileCache(file.path, stats);
+				return stats;
 			}));
 
 			if (range === "all") {
 				this.vaultInitialized = true;
 			}
 
+			const volumeMetrics = this.calculator.buildVolumeMetricsFromFiles(filesStats);
+			const estimatesMetrics = this.calculator.getDerivedEstimatesFromTotalWords(
+				volumeMetrics.snapshot.totalWords,
+				range
+			);
+
 			const metricLoads = [
-				["volume", this.volumesLoad(range)],
-				["estimates", this.estimatesLoad(range)],
+				["volume", Promise.resolve().then(() => {
+					this.stateManager.emitNewState({ volume: volumeMetrics });
+				})],
+				["estimates", Promise.resolve().then(() => {
+					this.stateManager.emitNewState({ estimates: estimatesMetrics });
+				})],
 				["appears", this.appearsLoad(range)],
 				["streak", this.streakLoad(range)],
 				["storageValues", this.storageValuesLoad(range)],

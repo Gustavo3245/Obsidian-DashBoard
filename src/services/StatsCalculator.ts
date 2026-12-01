@@ -185,16 +185,16 @@ export class StatsCalculator {
 		};
 	}
 
-	async getVolumeMetrics(range: TimeRange): Promise<VaultMetrics['volume']> {
-		const relevantFiles = this.vaultService.getFilesByRange(range);
-
-		const filesMetrics = await Promise.all(
-			relevantFiles.map((file) => this.getFileMetrics(file))
-		);
-
+	buildVolumeMetricsFromFiles(
+		filesMetrics: readonly FileMetrics[]
+	): VaultMetrics["volume"] {
 		const chars = filesMetrics.reduce((total, file) => total + file.characters, 0);
 		const words = filesMetrics.reduce((total, file) => total + file.words, 0);
 		const sentences = filesMetrics.reduce((total, file) => total + file.sentences, 0);
+		const orphans = filesMetrics.reduce(
+			(total, file) => total + (file.isOrphanFile ? 1 : 0),
+			0
+		);
 
 		return {
 			snapshot: {
@@ -206,10 +206,20 @@ export class StatsCalculator {
 			totalFiles: this.vaultService.getTotalFiles(),
 			totalFolders: this.vaultService.getTotalFolders(),
 			totalAttachments: this.vaultService.getTotalAttachments(),
-			totalOrphansFiles: this.vaultService.getTotalOrphansFiles(relevantFiles),
+			totalOrphansFiles: orphans,
 			totalVaultSize: this.vaultService.getTotalVaultSize(),
-			averageWordsPerFile: await this.vaultService.getAverageWordsPerFile(relevantFiles)
+			averageWordsPerFile: filesMetrics.length > 0 ? words / filesMetrics.length : 0
 		};
+	}
+
+	async getVolumeMetrics(range: TimeRange): Promise<VaultMetrics['volume']> {
+		const relevantFiles = this.vaultService.getFilesByRange(range);
+
+		const filesMetrics = await Promise.all(
+			relevantFiles.map((file) => this.getFileMetrics(file))
+		);
+
+		return this.buildVolumeMetricsFromFiles(filesMetrics);
 	}
 
 	getDerivedEstimatesFromTotalWords(

@@ -189,6 +189,7 @@ export class VaultEventListener {
 
 		if (AbstractFile instanceof TFile && VaultService.isMarkdownNote(AbstractFile)) {
 			await this.processor.processNewMarkdownFile(AbstractFile);
+			this.scheduleMetadataRefresh();
 		}
 
 		else if (AbstractFile instanceof TFolder) {
@@ -210,6 +211,7 @@ export class VaultEventListener {
 
 		if (AbstractFile instanceof TFile && VaultService.isMarkdownNote(AbstractFile)) {
 			await this.processor.processDeletedMarkdownFile(AbstractFile);
+			this.scheduleMetadataRefresh();
 		}
 
 		else if (AbstractFile instanceof TFolder) {
@@ -267,10 +269,14 @@ export class VaultEventListener {
 
 		if (abstractFile instanceof TFile) {
 			await this.processor.processRenamedFile(abstractFile, oldPath);
+			if (VaultService.isMarkdownNote(abstractFile)) {
+				this.scheduleMetadataRefresh();
+			}
 		}
 
 		else if (abstractFile instanceof TFolder) {
 			this.processor.processFolders();
+			this.scheduleMetadataRefresh();
 		}
 	}
 
@@ -297,13 +303,21 @@ export class VaultEventListener {
 			return;
 		}
 
+		this.scheduleMetadataRefresh();
+	}
+
+	/**
+	 * Schedule a debounced refresh for metadata-derived metrics (tags, active folder,
+	 * recent files, and orphan counts) so consecutive vault/cache events share one pass.
+	 */
+	private scheduleMetadataRefresh(): void {
 		if (this.metadataChangedTimer !== null) {
 			window.clearTimeout(this.metadataChangedTimer);
 		}
 
 		this.metadataChangedTimer = window.setTimeout(() => {
 			this.metadataChangedTimer = null;
-			void this.processor.appearsLoad("all");
+			void this.processor.refreshMetadataMetrics("all");
 		}, 300);
 	}
 
