@@ -8,7 +8,10 @@ export class ContentAnalyzer {
 	private static removeFrontmatter(content: string): string {
 		return content
 			.replace(/^\uFEFF/, "")
-			.replace(/^---[ \t]*(?:\r?\n[\s\S]*?)?\r?\n---[ \t]*(?:\r?\n|$)/, "");
+			.replace(
+				/^---[ \t]*\r?\n(?:---[ \t]*(?:\r?\n|$)|[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$))/,
+				""
+			);
 	}
 
 	/**
