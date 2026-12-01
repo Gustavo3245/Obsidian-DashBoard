@@ -216,15 +216,13 @@ export class StatsCalculator {
 		totalWords: number,
 		range: TimeRange = "all"
 	): VaultMetrics["estimates"] {
-		const dailyMetrics = this.vaultService.getDailyMetricsByRange(
-			range,
-			this.stateManager.getDailyMetricsState()
-		);
-
 		return {
 			estimatedReadingTime: this.vaultService.getEstimatedReadingTime(totalWords),
 			estimatedSpeakingTime: this.vaultService.getEstimatedSpeakingTime(totalWords),
-			dailyAverageWords: this.vaultService.calculateDailyAverageWords(dailyMetrics),
+			dailyAverageWords: this.vaultService.calculateRollingDailyAverageWords(
+				range,
+				this.stateManager.getDailyMetricsState()
+			),
 		};
 	}
 

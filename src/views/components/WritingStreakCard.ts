@@ -51,7 +51,7 @@ export function renderWritingStreakCard(
 	currentStreak.appendText("Current streak: ");
 	currentStreak.createSpan({
 		cls: "dynamic-writing-streak-current-value",
-		text: `${streakCount} days`,
+		text: `${streakCount} ${streakCount === 1 ? "day" : "days"}`,
 	});
 
 	const body = card.createDiv({

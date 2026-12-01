@@ -95,7 +95,7 @@ export function renderDailyAverageWordsCard(
 		const pointIndex = metric.points.length - points.length + index;
 		const previousWords = pointIndex > 0
 			? metric.points[pointIndex - 1]?.words ?? 0
-			: 0;
+			: metric.previousPeriodLastDayWords;
 		const dailyChangePercentage = previousWords > 0
 			? ((point.words - previousWords) / previousWords) * 100
 			: point.words > 0 ? 100 : 0;

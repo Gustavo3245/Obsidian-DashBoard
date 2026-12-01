@@ -55,11 +55,13 @@ export class VaultService {
 		if(range === 'all') return files;
 
 		const now = new Date();
-		const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-		const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1;
-
 		const days = RANGE_DAYS[range];
-		const getThreshold = startOfToday - ((days - 1) * DAY_IN_MILLISECONDS);
+		const getThreshold = new Date(
+			now.getFullYear(),
+			now.getMonth(),
+			now.getDate() - (days - 1)
+		).getTime();
+		const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - 1;
 
 		return files.filter(file => {
 			const mtime = file.stat.mtime;
@@ -381,8 +383,8 @@ export class VaultService {
 	}
 
 	/**
-	 * Get all active dates from the saved daily history within the selected range.
-	 * A date is active when it contains content metrics, active minutes or sessions.
+	 * Get all active writing dates from the saved daily history within the selected range.
+	 * A date counts toward writing streaks only when content was written (words, characters, or sentences).
 	 */
 	getActiveDates(range: TimeRange, dailyHistory: Record<string, DailyMetrics>): number[] {
 		
@@ -401,7 +403,7 @@ export class VaultService {
 				continue;
 			}
 
-			if (this.hasDailyActivity(metrics)) {
+			if (this.hasWritingActivity(metrics)) {
 				activeDates.add(date);
 			}
 		}
@@ -472,6 +474,26 @@ export class VaultService {
 		}
 
 		return dailyMetricsInRange.sort((first, second) => first.date - second.date);
+	}
+
+	/**
+	 * Get the rolling daily average word count over a fixed calendar window,
+	 * counting inactive days as zero so persisted estimates align with the dashboard chart.
+	 * Uses the rolling 30-day window when range is "all".
+	 */
+	calculateRollingDailyAverageWords(
+		range: TimeRange,
+		dailyHistory: Record<string, DailyMetrics>
+	): number {
+		const effectiveRange = range === "all" ? "month" : range;
+		const windowDays = RANGE_DAYS[effectiveRange];
+		const dailyMetrics = this.getDailyMetricsByRange(effectiveRange, dailyHistory);
+		const totalWords = dailyMetrics.reduce(
+			(total, dailyMetric) => total + dailyMetric.metrics.words,
+			0
+		);
+
+		return totalWords / windowDays;
 	}
 
 	/**
@@ -628,12 +650,19 @@ export class VaultService {
 	}
 
 	/**
+	 * Check whether saved daily metrics contain writing content activity.
+	 */
+	private hasWritingActivity(metrics: DailyMetrics): boolean {
+		return metrics.words > 0
+			|| metrics.characters > 0
+			|| metrics.sentences > 0;
+	}
+
+	/**
 	 * Check whether saved daily metrics contain content or session activity.
 	 */
 	private hasDailyActivity(metrics: DailyMetrics): boolean {
-		return metrics.words > 0
-			|| metrics.characters > 0
-			|| metrics.sentences > 0
+		return this.hasWritingActivity(metrics)
 			|| metrics.timeMetrics.activeMinutes > 0
 			|| metrics.timeMetrics.sessions > 0;
 	}

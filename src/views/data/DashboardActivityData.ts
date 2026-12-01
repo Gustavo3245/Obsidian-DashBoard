@@ -18,6 +18,7 @@ export interface DashboardDailyAverageWords {
 	currentAverage: number;
 	previousAverage: number;
 	changePercentage: number;
+	previousPeriodLastDayWords: number;
 	points: DashboardDailyWordsPoint[];
 }
 
@@ -56,6 +57,7 @@ export function getDashboardDailyAverageWords(
 		currentAverage,
 		previousAverage,
 		changePercentage,
+		previousPeriodLastDayWords: previousPoints[previousPoints.length - 1]?.words ?? 0,
 		points,
 	};
 }

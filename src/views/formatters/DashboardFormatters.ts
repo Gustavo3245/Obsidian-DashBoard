@@ -36,8 +36,12 @@ export function formatSummaryRatio(value: number): string {
 }
 
 export function formatTrendPercentage(value: number): string {
-	if (value > 100) {
-		return "+100%";
+	if (!Number.isFinite(value)) {
+		return "→ 0.0%";
+	}
+
+	if (value > 999) {
+		return "↑ 999%+";
 	}
 
 	const direction = value > 0 ? "↑" : value < 0 ? "↓" : "→";
